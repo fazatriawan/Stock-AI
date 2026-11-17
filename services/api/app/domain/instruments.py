@@ -12,6 +12,34 @@ from app.db.models import Instrument, InstrumentAlias
 from app.providers.base import InstrumentInfo
 
 
+# Normalisasi nama sektor dari yfinance ke standar internal app
+_SECTOR_MAP: dict[str, str] = {
+    "financial services": "Financials",
+    "finance": "Financials",
+    "real estate": "Property",
+    "consumer defensive": "Consumer",
+    "consumer staples": "Consumer",
+    "consumer cyclical": "Consumer",
+    "consumer discretionary": "Consumer",
+    "basic materials": "Materials",
+    "communication services": "Telecoms",
+    "communications": "Telecoms",
+    "telecom services": "Telecoms",
+    "industrials": "Industrial",
+    "utilities": "Industrial",
+    "technology": "Technology",
+    "healthcare": "Healthcare",
+    "health care": "Healthcare",
+    "energy": "Energy",
+}
+
+def normalize_sector(raw: str | None) -> str | None:
+    """Konversi nama sektor yfinance ke standar internal."""
+    if not raw:
+        return None
+    return _SECTOR_MAP.get(raw.lower(), raw)
+
+
 # Normalisasi alias yang diketahui
 def normalize_symbol(raw: str) -> str:
     """Bersihkan input ticker: uppercase, hapus whitespace, strip .JK suffix."""
@@ -148,7 +176,7 @@ async def upsert_instrument(
             currency=info.currency,
             timezone=info.timezone,
             asset_type=info.asset_type,
-            sector=info.sector,
+            sector=normalize_sector(info.sector),
             industry=info.industry,
             company_name=info.company_name,
             status="ACTIVE",
@@ -156,7 +184,7 @@ async def upsert_instrument(
         db.add(instrument)
     else:
         # Update field yang boleh berubah
-        instrument.sector = info.sector or instrument.sector
+        instrument.sector = normalize_sector(info.sector) or instrument.sector
         instrument.industry = info.industry or instrument.industry
         instrument.company_name = info.company_name or instrument.company_name
         instrument.status = "ACTIVE"

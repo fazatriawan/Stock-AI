@@ -646,6 +646,23 @@ async def refresh_fundamentals(
     provider = registry.get_fundamental_provider(market)
 
     inserted, skipped = await ingest_fundamentals(db, instrument, provider)
+
+    # Backfill sector/industry dari yfinance jika belum ada
+    sector_updated = False
+    if not instrument.sector:
+        try:
+            import yfinance as yf
+            from app.providers.yfinance_provider import _canonical_to_yf  # type: ignore[attr-defined]
+            from app.domain.instruments import normalize_sector
+            yf_sym = _canonical_to_yf(instrument.canonical_symbol)
+            info = yf.Ticker(yf_sym).info
+            if info.get("sector"):
+                instrument.sector = normalize_sector(info["sector"])
+                instrument.industry = info.get("industry") or instrument.industry
+                sector_updated = True
+        except Exception:
+            pass
+
     await db.commit()
 
     return {
@@ -653,6 +670,7 @@ async def refresh_fundamentals(
         "provider": provider.name,
         "inserted": inserted,
         "skipped": skipped,
+        "sector_updated": sector_updated,
         "is_live_data": provider.name != "mock",
     }
 
