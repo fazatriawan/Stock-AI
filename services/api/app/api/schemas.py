@@ -7,7 +7,8 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any, Optional
 
-from pydantic import BaseModel, Field, field_validator
+import math
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 # ---------------------------------------------------------------------------
@@ -277,6 +278,13 @@ class MarketStatusResponse(BaseModel):
 # ---------------------------------------------------------------------------
 
 class TechnicalSnapshotResponse(BaseModel):
+    @model_validator(mode="before")
+    @classmethod
+    def _sanitize_nan(cls, values: Any) -> Any:
+        if isinstance(values, dict):
+            return {k: (None if isinstance(v, float) and math.isnan(v) else v) for k, v in values.items()}
+        return values
+
     instrument_id: str
     as_of: date
     sma_20: Optional[float] = None
