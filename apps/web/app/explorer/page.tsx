@@ -314,7 +314,10 @@ export default function ExplorerPage() {
           <div className="rounded-xl border border-gray-800 bg-gray-900/40 p-4 space-y-3">
             <div className="flex items-center justify-between flex-wrap gap-2">
               <span className="text-xs font-medium text-gray-400">
-                {overview.instrument.canonical_symbol} · Harga Penutupan
+                {overview.instrument.canonical_symbol} ·{" "}
+                {overview.price_provider?.includes("intraday")
+                  ? "Harga intraday terakhir"
+                  : "Harga Penutupan"}
                 {chartLoading && <span className="ml-2 opacity-50">memuat…</span>}
               </span>
               <div className="flex items-center gap-2">
