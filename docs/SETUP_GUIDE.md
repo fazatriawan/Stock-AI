@@ -87,16 +87,16 @@ docker compose ps
 # STATUS harus: healthy
 ```
 
-Jika port 5432 sudah dipakai PostgreSQL lokal:
+Jika PostgreSQL Homebrew memakai port 5432, isi `POSTGRES_PORT=5433` di `.env` pada root repo. Compose akan meneruskan port 5433 di Mac ke port 5432 di container. Untuk API dan Alembic yang dijalankan dari Mac, ubah port pada `DATABASE_URL` dan `DATABASE_URL_SYNC` di `services/api/.env` ke 5433. Pertahankan kredensial volume yang sudah ada.
+
+Untuk memakai kembali database lama, periksa volume proyek sebelum menjalankan `compose up`:
 
 ```bash
-# Edit docker-compose.yml, ubah ports db:
-ports:
-  - "5433:5432"
-# Dan sesuaikan DATABASE_URL di .env:
-DATABASE_URL=postgresql+asyncpg://stock_user:change_me_password@localhost:5433/stock_intelligence
-DATABASE_URL_SYNC=postgresql://stock_user:change_me_password@localhost:5433/stock_intelligence
+docker volume ls --filter label=com.docker.compose.volume=postgres_data
+docker compose config --volumes
 ```
+
+Nama volume fisik biasanya diawali nama proyek Compose. Jika daftar kosong atau ada beberapa kandidat, identifikasi dulu volume yang berisi database aplikasi.
 
 ---
 
@@ -209,7 +209,7 @@ curl -s "http://localhost:8000/api/v1/admin/ops" | python3 -m json.tool | grep -
 ```bash
 curl -s "http://localhost:8000/api/v1/data/health" | python3 -m json.tool
 # yfinance: { "status": "OK" }
-# mock: { "status": "OK" } (selalu ada sebagai fallback)
+# mock hanya terdaftar saat DEMO_MODE=true
 ```
 
 ---
@@ -238,6 +238,7 @@ Halaman yang langsung bisa dicoba dengan data nyata:
 
 ```bash
 # Di .env:
+FREE_MODE=false
 ANTHROPIC_API_KEY=sk-ant-...
 ```
 
@@ -253,6 +254,8 @@ Daftar di [sectors.app/api](https://sectors.app) untuk mendapatkan API key Insid
 
 ```bash
 # Di .env:
+FREE_MODE=false
+PAID_PROVIDERS_ENABLED=true
 SECTORS_API_KEY=your_key_here
 SECTORS_ENABLED=true
 ```
@@ -357,9 +360,17 @@ Centang tiap item sebelum mulai pakai untuk riset nyata:
 
 ---
 
+## Mode Gratis
+
+`FREE_MODE=true` adalah default server. Pengaturan ini memblokir chat eksternal, pengayaan laporan, insight screener AI, dan Sectors, termasuk saat API key terpasang. Perhitungan lokal dan provider data gratis tetap tersedia. Status efektif terlihat di Pengaturan setelah API dimulai ulang. Untuk mengizinkan AI berbayar, set `FREE_MODE=false` dan konfigurasikan kredensial AI.
+
+### Harga penutupan dan intraday
+
+Beranda memakai harga penutupan dan tanggal sesi masing-masing bursa. Tombol **Coba ulang** meminta harga untuk satu saham. Di **Pengaturan → Harga selama jam bursa**, pengguna dapat mengaktifkan atau mematikan polling lima menit. Pilihan tersimpan di database dan berlaku pada pemeriksaan scheduler berikutnya. Sebelum pengguna memilih, API memakai `INTRADAY_POLLING_ENABLED` (default `false`). Jalankan migrasi Alembic hingga `009_dashboard_preferences` sebelum memakai versi ini.
+
 ## Mode offline (tanpa internet / testing)
 
-Jika tidak ada koneksi internet atau hanya ingin testing:
+Untuk demo offline, set `DEMO_MODE=true` di konfigurasi server dan mulai ulang API. Kemudian pilih **Muat Data Contoh** di Pengaturan atau jalankan perintah berikut.
 
 ```bash
 # Gunakan data sintetis:
