@@ -352,7 +352,12 @@ export default function ExplorerPage() {
                 </div>
               </div>
             </div>
-            <PriceChart bars={priceBars} symbol={overview.instrument.canonical_symbol} chartType={chartType} />
+            <PriceChart
+              bars={priceBars}
+              symbol={overview.instrument.canonical_symbol}
+              exchange={overview.instrument.exchange}
+              chartType={chartType}
+            />
             {priceBars.length > 0 && (
               <p className="text-[10px] text-slate-300">
                 {priceBars.length} bar · sumber: {priceBars[0]?.provider ?? "—"} · {priceBars[0]?.session_date} – {priceBars[priceBars.length - 1]?.session_date}
@@ -363,7 +368,13 @@ export default function ExplorerPage() {
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <StockOverviewCard overview={overview} />
             {recommendation && <RecommendationCard recommendation={recommendation} />}
-            {overview.technical && <TechnicalCard technical={overview.technical} />}
+            {overview.technical && (
+              <TechnicalCard
+                technical={overview.technical}
+                symbol={overview.instrument.canonical_symbol}
+                exchange={overview.instrument.exchange}
+              />
+            )}
             {overview.fundamental && <FundamentalCard fundamental={overview.fundamental} />}
           </div>
         </div>

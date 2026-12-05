@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import { api, type PortfolioSummary, type Position } from "@/lib/api";
 import { formatCurrency, formatPercent } from "@/lib/utils";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { TrendingUp, TrendingDown, RefreshCw, AlertTriangle, PlusCircle, Zap, Trash2, CloudDownload, Pencil } from "lucide-react";
 import { AddTradeModal } from "@/components/portfolio/AddTradeModal";
@@ -161,11 +160,10 @@ export default function PortfolioPage() {
     setRefreshMsg(null);
     try {
       const r = await api.portfolio.refreshPrices();
-      setRefreshMsg(`Refresh dimulai untuk ${r.triggered} saham. Harga terbaru akan muncul dalam beberapa detik.`);
-      // Reload data setelah delay singkat
-      setTimeout(() => load(), 3000);
+      setRefreshMsg(r.message);
+      await load();
     } catch (e) {
-      setRefreshMsg("Gagal memulai refresh harga. Coba lagi.");
+      setRefreshMsg(e instanceof Error ? e.message : "Gagal memperbarui harga. Coba lagi.");
     } finally {
       setRefreshingPrices(false);
     }
@@ -180,7 +178,10 @@ export default function PortfolioPage() {
     }
   }
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    const timer = setTimeout(() => void load(), 0);
+    return () => clearTimeout(timer);
+  }, []);
 
   if (loading) {
     return (

@@ -1,7 +1,8 @@
+import { ExternalLink } from "lucide-react";
 import { type StockOverview } from "@/lib/api";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { formatCurrency, formatPercent, formatDate } from "@/lib/utils";
+import { formatCurrency, formatPercent, getGoogleFinanceUrl } from "@/lib/utils";
 
 interface Props { overview: StockOverview }
 
@@ -62,6 +63,18 @@ export function StockOverviewCard({ overview }: Props) {
         <div className="grid grid-cols-2 gap-2 pt-2 border-t border-gray-800">
           <Stat label="Sektor" value={inst.sector ?? "—"} />
           <Stat label="Industri" value={inst.industry ?? "—"} />
+        </div>
+
+        <div className="pt-2 border-t border-gray-800 flex justify-end">
+          <a
+            href={getGoogleFinanceUrl(inst.canonical_symbol, inst.exchange)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 text-xs text-blue-400 hover:text-blue-300 transition-colors"
+          >
+            Lihat {inst.canonical_symbol} di Google Finance
+            <ExternalLink className="w-3 h-3" />
+          </a>
         </div>
       </CardContent>
     </Card>

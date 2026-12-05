@@ -83,3 +83,48 @@ export function scoreColor(score: number | null | undefined): string {
   if (score >= 50) return "text-amber-600";
   return "text-red-600";
 }
+
+const GOOGLE_FINANCE_EXCHANGE_MAP: Record<string, string> = {
+  IDX: "IDX",
+  BEI: "IDX",
+  NASDAQ: "NASDAQ",
+  NYSE: "NYSE",
+  NYSEARCA: "NYSEARCA",
+  ARCA: "NYSEARCA",
+  AMEX: "NYSEAMERICAN",
+  SGX: "SGX",
+  HKEX: "HKG",
+  HKG: "HKG",
+  LSE: "LON",
+  LON: "LON",
+  TSE: "TYO",
+  TYO: "TYO",
+};
+
+/**
+ * Bangun URL deep-link Google Finance dari simbol saham & bursa.
+ * Contoh: ("BBCA.JK", "IDX") → https://www.google.com/finance/quote/BBCA:IDX
+ *         ("AAPL", "NASDAQ") → https://www.google.com/finance/quote/AAPL:NASDAQ
+ */
+export function getGoogleFinanceUrl(
+  symbol: string,
+  exchange?: string | null
+): string {
+  let ticker = symbol.trim().toUpperCase();
+  let ex = exchange?.trim().toUpperCase() ?? "";
+
+  if (ticker.endsWith(".JK")) {
+    ticker = ticker.slice(0, -3);
+    if (!ex) ex = "IDX";
+  } else if (ticker.includes(":")) {
+    const [symPart, exPart] = ticker.split(":", 2);
+    ticker = symPart;
+    if (!ex) ex = exPart;
+  }
+
+  const mapped = GOOGLE_FINANCE_EXCHANGE_MAP[ex];
+  if (mapped && ticker) {
+    return `https://www.google.com/finance/quote/${encodeURIComponent(ticker)}:${mapped}`;
+  }
+  return `https://www.google.com/finance/?q=${encodeURIComponent(ticker)}`;
+}

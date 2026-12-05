@@ -48,6 +48,16 @@ export interface PriceBar {
   is_adjusted: boolean;
 }
 
+export type TrendRegime =
+  | "STRONG_UPTREND"
+  | "EXHAUSTING_UPTREND"
+  | "STRONG_DOWNTREND"
+  | "EXHAUSTING_DOWNTREND"
+  | "SIDEWAYS"
+  | "UNKNOWN";
+
+export type RSIDivergence = "BULLISH" | "BEARISH" | "NONE";
+
 export interface TechnicalSnapshot {
   instrument_id: string;
   as_of: string;
@@ -55,10 +65,25 @@ export interface TechnicalSnapshot {
   sma_50: number | null;
   sma_200: number | null;
   rsi_14: number | null;
+  rsi_above_50?: boolean | null;
+  rsi_divergence?: RSIDivergence | null;
+  stoch_rsi_k?: number | null;
+  stoch_rsi_d?: number | null;
   macd: number | null;
   macd_signal: number | null;
   macd_hist: number | null;
   atr_14: number | null;
+  bb_upper?: number | null;
+  bb_middle?: number | null;
+  bb_lower?: number | null;
+  bb_width?: number | null;
+  bb_pct_b?: number | null;
+  bb_squeeze?: boolean | null;
+  plus_di_14?: number | null;
+  minus_di_14?: number | null;
+  adx_14?: number | null;
+  adx_rising?: boolean | null;
+  trend_regime?: TrendRegime | null;
   above_sma_20: boolean | null;
   above_sma_50: boolean | null;
   above_sma_200: boolean | null;
@@ -480,6 +505,10 @@ export interface Position {
   total_cost: number;
   current_price: number | null;
   current_price_date: string | null;
+  expected_price_date?: string | null;
+  price_provider?: string | null;
+  price_source_id?: string | null;
+  failed_closing_session?: string | null;
   market_value: number | null;
   unrealized_pnl: number | null;
   unrealized_pnl_pct: number | null;
@@ -1177,6 +1206,12 @@ export const api = {
       return apiFetch<BatchRefreshResponse>(`/data/refresh-batch?${params.toString()}`, { method: "POST" });
     },
   },
+  intraday: {
+    get: () => apiFetch<{ enabled: boolean }>("/settings/intraday"),
+    set: (enabled: boolean) => apiFetch<{ enabled: boolean }>("/settings/intraday", {
+      method: "PUT", body: JSON.stringify({ enabled }),
+    }),
+  },
   portfolio: {
     summary: () => apiFetch<PortfolioSummary>("/portfolio"),
     trades: () => apiFetch<Trade[]>("/portfolio/trades"),
@@ -1209,8 +1244,8 @@ export const api = {
       apiFetch<{ deleted_trades: number; message: string }>(`/portfolio/positions/${encodeURIComponent(symbol)}`, {
         method: "DELETE",
       }),
-    refreshPrices: () =>
-      apiFetch<{ triggered: number; symbols: string[]; message: string }>("/portfolio/prices/refresh", {
+    refreshPrices: (symbol?: string) =>
+      apiFetch<{ triggered: number; symbols: string[]; pending: string[]; message: string }>(`/portfolio/prices/refresh${symbol ? "?symbol=" + encodeURIComponent(symbol) : ""}`, {
         method: "POST",
       }),
     editPosition: (symbol: string, body: { lots: number; avg_price: number; trade_date?: string; notes?: string }) =>
@@ -1333,7 +1368,7 @@ export const api = {
   },
   admin: {
     setupStatus: () =>
-      apiFetch<{ instruments_loaded: number; price_bars: number; yfinance_enabled: boolean; is_ready: boolean }>("/admin/setup-status"),
+      apiFetch<{ instruments_loaded: number; price_bars: number; yfinance_enabled: boolean; free_mode: boolean; demo_mode: boolean; is_ready: boolean }>("/admin/setup-status"),
     bootstrap: (useMock = false) =>
       apiFetch<{ message: string; instruments_loaded: number; ohlcv_job: string }>(`/admin/bootstrap?use_mock=${useMock}`, {
         method: "POST",

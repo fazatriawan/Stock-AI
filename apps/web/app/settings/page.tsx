@@ -561,8 +561,53 @@ function CSVImportSection() {
 // ---------------------------------------------------------------------------
 // Bootstrap section
 // ---------------------------------------------------------------------------
+function IntradaySection() {
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  async function loadPreference() {
+    try {
+      const value = await api.intraday.get();
+      setEnabled(value.enabled);
+      setError("");
+    } catch {
+      setError("Status polling gagal dimuat.");
+    }
+  }
+  useEffect(() => {
+    const timer = setTimeout(() => void loadPreference(), 0);
+    return () => clearTimeout(timer);
+  }, []);
+
+  async function toggle() {
+    if (enabled === null) return;
+    setSaving(true);
+    try {
+      const value = await api.intraday.set(!enabled);
+      setEnabled(value.enabled);
+      setError("");
+    } catch {
+      setError("Pengaturan gagal disimpan. Coba lagi.");
+    } finally {
+      setSaving(false);
+    }
+  }
+  return <section className="rounded-xl border border-slate-700 p-4">
+    <h2 className="font-medium">Harga selama jam bursa</h2>
+    <p className="my-2 text-sm text-slate-300">Polling mengambil harga setiap lima menit. Harga penutupan harian diperbarui secara terpisah.</p>
+    <button type="button" role="switch" aria-label="Polling intraday lima menit" aria-checked={enabled === true}
+      disabled={saving || enabled === null} onClick={toggle}
+      className="rounded-lg border border-slate-600 px-3 py-2 text-sm disabled:opacity-50">
+      {saving ? "Menyimpan…" : enabled === null ? "Status belum tersedia" : enabled ? "Polling aktif" : "Polling nonaktif"}
+    </button>
+    {error && <p role="alert" className="mt-2 text-sm text-amber-300">{error} {enabled === null &&
+      <button onClick={loadPreference} className="underline">Coba lagi</button>}</p>}
+  </section>;
+}
+
 function BootstrapSection() {
-  const [status, setStatus] = useState<{ instruments_loaded: number; price_bars: number; yfinance_enabled: boolean; is_ready: boolean } | null>(null);
+  const [status, setStatus] = useState<Awaited<ReturnType<typeof api.admin.setupStatus>> | null>(null);
   const [loading, setLoading] = useState<"live" | "mock" | null>(null);
   const [result, setResult] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -596,6 +641,13 @@ function BootstrapSection() {
     <div className="space-y-3">
       <h2 className="text-sm font-medium text-gray-300">Setup Data Pasar</h2>
 
+      {status && (
+        <p className="text-xs text-slate-300">
+          {status.free_mode ? "Mode Gratis aktif · Chat AI, narasi AI, dan provider berbayar diblokir."
+                            : "Mode Gratis nonaktif · Layanan berbayar mengikuti konfigurasi server."}
+          {status.demo_mode && " Mode Demo aktif · Data sintetis dapat dimuat."}
+        </p>
+      )}
       {/* Status bar */}
       <div className={`flex items-center gap-3 rounded-xl px-4 py-3 border ${
         isReady
@@ -636,7 +688,7 @@ function BootstrapSection() {
               </p>
               {status && !status.yfinance_enabled && (
                 <p className="text-xs text-amber-400 mt-1.5">
-                  ⚠ YFINANCE_ENABLED belum aktif di .env — akan fallback ke mock
+                  yfinance belum aktif di server.
                 </p>
               )}
             </div>
@@ -652,8 +704,7 @@ function BootstrapSection() {
           </button>
         </div>
 
-        {/* Mock */}
-        <div className="bg-gray-800/30 border border-gray-700/40 rounded-xl p-4 space-y-3">
+        {status?.demo_mode && <div className="bg-gray-800/30 border border-gray-700/40 rounded-xl p-4 space-y-3">
           <div className="flex items-start gap-3">
             <WifiOff size={16} className="text-slate-300 mt-0.5 shrink-0" />
             <div>
@@ -673,7 +724,7 @@ function BootstrapSection() {
               ? <><RefreshCw size={13} className="animate-spin" /> Memuat...</>
               : "Muat Data Contoh"}
           </button>
-        </div>
+        </div>}
       </div>
 
       {result && (
@@ -1613,6 +1664,7 @@ export default function SettingsPage() {
       <ProviderStatsSection />
       <SchedulerJobsSection />
       <CSVImportSection />
+      <IntradaySection />
       <MarketBootstrapSection />
       <BootstrapSection />
       <AboutSection />
