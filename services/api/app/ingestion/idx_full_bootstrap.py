@@ -74,57 +74,6 @@ IDX_HARDCODED_TICKERS: list[str] = [
 IDX_HARDCODED_TICKERS = list(dict.fromkeys(IDX_HARDCODED_TICKERS))
 
 
-async def _fetch_sectors_ticker_list() -> list[dict]:
-    """
-    Ambil daftar saham dari Sectors API /v1/companies/?exchange=IDX.
-    Returns list of dicts dengan keys: ticker, company_name, sector, sub_sector.
-    Returns [] jika gagal atau tidak dikonfigurasi.
-    """
-    settings = get_settings()
-    if not settings.sectors_enabled or not settings.sectors_api_key:
-        return []
-
-    try:
-        import httpx
-        async with httpx.AsyncClient(timeout=30.0) as client:
-            resp = await client.get(
-                "https://api.sectors.app/v1/companies/",
-                params={"exchange": "IDX"},
-                headers={"Authorization": f"apikey {settings.sectors_api_key}"},
-            )
-            if resp.status_code == 200:
-                data = resp.json()
-                log.info("sectors.companies_fetched", count=len(data))
-                return data if isinstance(data, list) else []
-            else:
-                log.warning("sectors.companies_fetch_failed", status=resp.status_code)
-                return []
-    except Exception as exc:
-        log.warning("sectors.companies_fetch_error", error=str(exc))
-        return []
-
-
-def _sectors_to_instrument_info(item: dict) -> Optional[InstrumentInfo]:
-    """Konversi satu row Sectors API ke InstrumentInfo."""
-    ticker = item.get("ticker") or item.get("symbol") or ""
-    if not ticker:
-        return None
-    ticker = ticker.upper().replace(".JK", "")
-    return InstrumentInfo(
-        canonical_symbol=f"IDX:{ticker}",
-        local_symbol=ticker,
-        exchange="IDX",
-        country="ID",
-        currency="IDR",
-        timezone="Asia/Jakarta",
-        company_name=item.get("company_name") or item.get("name") or ticker,
-        sector=item.get("sector") or None,
-        industry=item.get("sub_sector") or item.get("industry") or None,
-        asset_type="EQUITY",
-        provider="sectors",
-    )
-
-
 def _hardcoded_to_instrument_info(ticker: str) -> InstrumentInfo:
     """Buat InstrumentInfo minimal dari ticker hardcoded."""
     return InstrumentInfo(
@@ -173,14 +122,13 @@ async def run_idx_full_bootstrap(
     )
 
     # 1. Coba Sectors API untuk daftar lengkap
-    sectors_list = await _fetch_sectors_ticker_list()
+    registry = get_provider_registry()
+    sectors = registry.get_by_name("sectors")
+    catalog = await asyncio.to_thread(sectors.get_instruments, "IDX") if sectors else []
     instruments_to_process: list[InstrumentInfo] = []
 
-    if sectors_list:
-        for item in sectors_list[:max_tickers]:
-            info = _sectors_to_instrument_info(item)
-            if info:
-                instruments_to_process.append(info)
+    if catalog:
+        instruments_to_process = catalog[:max_tickers]
         log.info("idx_bootstrap.using_sectors_list", count=len(instruments_to_process))
     else:
         # Fallback ke hardcoded
@@ -208,8 +156,7 @@ async def run_idx_full_bootstrap(
         """), {"id": src_id, "url": url, "publisher": publisher, "title": title})
 
     # 3. Upsert instruments ke DB
-    registry = get_provider_registry()
-    provider = registry.get_primary("IDX")
+    provider = registry.get_price_provider("IDX")
 
     total_inserted = 0
     total_skipped = 0

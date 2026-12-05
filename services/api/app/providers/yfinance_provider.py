@@ -6,10 +6,12 @@ Rate limit: jangan lebih dari ~100 req/menit; gunakan caching.
 from __future__ import annotations
 
 import time
-from datetime import date, datetime
+from threading import Lock
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Optional
 
+from app.domain.calendar import MarketCalendar
 from app.core.logging import get_logger
 from app.providers.base import (
     AccessStatus, Bar, CorporateActionRecord, Fact, InstrumentInfo,
@@ -42,13 +44,15 @@ class YFinanceProvider:
 
     name = "yfinance"
     _last_call_time: float = 0
+    _rate_lock = Lock()
     _min_interval: float = 0.5  # detik antar request
 
     def _rate_limit(self) -> None:
-        elapsed = time.time() - self._last_call_time
-        if elapsed < self._min_interval:
-            time.sleep(self._min_interval - elapsed)
-        self._last_call_time = time.time()
+        with self._rate_lock:
+            elapsed = time.monotonic() - self._last_call_time
+            if elapsed < self._min_interval:
+                time.sleep(self._min_interval - elapsed)
+            self._last_call_time = time.monotonic()
 
     def get_instruments(self, market: str) -> list[InstrumentInfo]:
         # yfinance tidak menyediakan daftar instrument per market secara langsung
@@ -66,11 +70,17 @@ class YFinanceProvider:
         self._rate_limit()
         yf_symbol = _canonical_to_yf(instrument_id)
 
+        calendar = MarketCalendar("IDX" if yf_symbol.endswith(".JK") else "NYSE")
+        today = datetime.now(calendar.tz).date()
+        if not calendar.is_eod_data_ready(today):
+            end = min(end, calendar.previous_trading_day(today))
+        if start > end:
+            return []
         try:
             ticker = yf.Ticker(yf_symbol)
             df = ticker.history(
                 start=start.isoformat(),
-                end=end.isoformat(),
+                end=(end + timedelta(days=1)).isoformat(),
                 auto_adjust=True,
                 back_adjust=False,
             )

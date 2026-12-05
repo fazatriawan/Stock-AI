@@ -9,6 +9,7 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.db.models import InvestmentPolicy, new_uuid
 
 DEFAULT_PROFILE = "default"
@@ -95,3 +96,10 @@ async def update_policy(
         policy.notes = fields["notes"]
 
     return policy
+
+
+async def intraday_enabled(db: AsyncSession) -> bool:
+    enabled = await db.scalar(select(InvestmentPolicy.intraday_polling_enabled).where(
+        InvestmentPolicy.profile_name == DEFAULT_PROFILE
+    ))
+    return get_settings().intraday_polling_enabled if enabled is None else enabled

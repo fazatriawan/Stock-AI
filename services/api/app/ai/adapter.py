@@ -14,6 +14,8 @@ Prinsip keamanan:
 """
 from __future__ import annotations
 
+from app.core.config import get_settings
+
 import json
 import os
 import re
@@ -215,9 +217,15 @@ def _check_circuit_breaker() -> Optional[str]:
 
 def _parse_json_response(raw: str, required_keys: set[str]) -> dict:
     text = raw.strip()
+    # strip markdown code fences
     if text.startswith("```"):
         lines = text.split("\n")
         text = "\n".join(lines[1:-1] if lines[-1].strip() == "```" else lines[1:])
+    # extract outermost {...} to tolerate extra text before/after JSON
+    start = text.find("{")
+    end = text.rfind("}")
+    if start != -1 and end != -1 and end > start:
+        text = text[start:end + 1]
     parsed = json.loads(text)
     missing = required_keys - set(parsed.keys())
     if missing:
@@ -379,6 +387,8 @@ async def enrich_with_ai(
     Pass 2: independent critic (hanya jika pass 1 sukses).
     Gagal graceful di setiap titik.
     """
+    if get_settings().free_mode:
+        return AIEnrichment(skipped=True, skip_reason="Mode Gratis aktif")
     block_reason = _check_circuit_breaker()
     if block_reason:
         log.warning("ai.circuit_breaker", reason=block_reason, symbol=bundle.canonical_symbol)
@@ -604,6 +614,8 @@ async def generate_screener_insight(
     base_url: Optional[str] = None,
 ) -> dict:
     """Generate AI insight untuk satu saham dari hasil screener. Single-pass, ringan."""
+    if get_settings().free_mode:
+        return {"skipped": True, "reason": "Mode Gratis aktif"}
     block = _check_circuit_breaker()
     if block:
         return {"skipped": True, "reason": block}

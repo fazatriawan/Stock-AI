@@ -46,6 +46,8 @@ async def _load_price_df(instrument_id: str, db: AsyncSession, lookback_days: in
         return pd.DataFrame()
     return pd.DataFrame([{
         "session_date": b.session_date,
+        "high": float(b.high) if b.high else float(b.close),
+        "low": float(b.low) if b.low else float(b.close),
         "close": float(b.close),
     } for b in bars])
 
@@ -100,6 +102,8 @@ async def run_symbol_backtest(
         macd_fast=config.macd_fast,
         macd_slow=config.macd_slow,
         macd_signal=config.macd_signal_period,
+        adx_period=config.adx_period,
+        adx_threshold=config.adx_threshold,
     )
 
     bt = run_backtest(symbol=symbol.upper(), df=df, cfg=bt_cfg)
@@ -230,6 +234,12 @@ async def list_strategies() -> dict:
                 "name": "MACD_SIGNAL",
                 "description": "MACD Histogram crossover — beli saat hist positif, jual saat negatif",
                 "params": {"macd_fast": 12, "macd_slow": 26, "macd_signal": 9},
+                "min_bars_required": 60,
+            },
+            {
+                "name": "TREND_THEN_RSI",
+                "description": "Regime-first (Tren Dulu, Baru RSI) — filter DMI/ADX untuk menghindari falling knife, lalu entry pakai RSI/StochRSI",
+                "params": {"adx_period": 14, "adx_threshold": 25.0, "rsi_period": 14, "rsi_oversold": 30, "rsi_overbought": 70},
                 "min_bars_required": 60,
             },
         ]

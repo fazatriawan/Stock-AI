@@ -57,7 +57,7 @@ class TestProviderCapability:
 class TestBudgetGuard:
     def test_sectors_blocked_when_paid_disabled(self, caplog):
         """Sectors tidak masuk registry jika paid_providers_enabled=False."""
-        import logging
+        from app.core.exceptions import ProviderError
         with patch("app.providers.registry.get_settings") as mock_settings:
             mock_settings.return_value.sectors_enabled = True
             mock_settings.return_value.sectors_api_key = "dummy_key"
@@ -68,9 +68,8 @@ class TestBudgetGuard:
             registry = ProviderRegistry()
 
         assert "sectors" not in registry._provider_by_name
-        # provider utama IDX harus fallback ke mock
-        primary = registry.get_primary("IDX")
-        assert primary is registry._mock
+        with pytest.raises(ProviderError):
+            registry.get_primary("IDX")
 
     def test_sectors_active_when_paid_enabled(self):
         """Sectors masuk registry jika paid_providers_enabled=True."""
@@ -78,6 +77,7 @@ class TestBudgetGuard:
              patch("app.providers.registry.SectorsProvider") as mock_sectors_cls:
             mock_settings.return_value.sectors_enabled = True
             mock_settings.return_value.sectors_api_key = "real_key"
+            mock_settings.return_value.free_mode = False
             mock_settings.return_value.paid_providers_enabled = True
             mock_settings.return_value.yfinance_enabled = False
             mock_settings.return_value.openbb_enabled = False

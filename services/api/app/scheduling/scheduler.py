@@ -4,7 +4,7 @@ APScheduler setup — R13.
 Jobs terjadwal:
   1. backup_job     — backup DB harian (02:00 WIB)
   2. health_probe   — probe semua provider setiap 15 menit
-  3. price_refresh  — refresh harga posisi aktif tiap hari bursa (17:00 WIB)
+  3. Harga penutupan IDX/AS sesudah EOD, dengan pengecekan saat mulai dan tiap jam.
 
 Prinsip keamanan:
 - Tidak ada auto-trade atau aksi finansial — hanya maintenance
@@ -15,13 +15,14 @@ from __future__ import annotations
 
 import os
 import subprocess
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
 import structlog
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
+from app.domain.investment_policy import intraday_enabled
 from app.core.config import get_settings as _get_settings
 
 log = structlog.get_logger(__name__)
@@ -110,6 +111,8 @@ async def _run_intraday_poll() -> None:
             return
         from app.db.session import AsyncSessionLocal
         async with AsyncSessionLocal() as db:
+            if not await intraday_enabled(db) or not _get_settings().yfinance_enabled:
+                return
             result = await update_latest_prices(db)
         log.debug("intraday_poll.done", **result)
     except Exception as exc:
@@ -248,19 +251,33 @@ async def _run_refresh_stale() -> None:
         _tracker().finish_run(rec, status="error", error=str(exc))
 
 
+async def _run_closing_prices(market: str | None = None) -> None:
+    from app.db.session import AsyncSessionLocal
+    from app.ingestion.closing_prices import refresh_closing_prices
+
+    rec = _tracker().start_run(f"closing_prices_{market or 'catchup'}")
+    try:
+        async with AsyncSessionLocal() as db:
+            result = await refresh_closing_prices(db, market)
+        _tracker().finish_run(rec, status="error" if result.pending else "ok",
+                              summary=result.model_dump(), error=", ".join(result.pending) or None)
+    except Exception as exc:
+        _tracker().finish_run(rec, status="error", error=str(exc))
+        log.exception("closing_prices.job_error", market=market)
+
+
 async def _run_idx_intraday_close() -> None:
     """
     15:55 WIB: tandai bar intraday IDX sebagai STALE setelah bursa tutup.
     EOD bar resmi akan datang saat refresh_stale berjalan malam ini.
     """
-    settings = _get_settings()
-    if not settings.intraday_polling_enabled:
-        return
     try:
         from app.db.session import AsyncSessionLocal
         from app.ingestion.intraday import mark_intraday_stale
 
         async with AsyncSessionLocal() as db:
+            if not await intraday_enabled(db):
+                return
             marked = await mark_intraday_stale(db)
             await db.commit()
         log.info("intraday_close_job.done", market="IDX", marked=marked)
@@ -272,14 +289,13 @@ async def _run_us_intraday_close() -> None:
     """
     16:05 EST (21:05 UTC): tandai bar intraday US sebagai STALE setelah NYSE tutup.
     """
-    settings = _get_settings()
-    if not settings.intraday_polling_enabled:
-        return
     try:
         from app.db.session import AsyncSessionLocal
         from app.ingestion.intraday import mark_intraday_stale
 
         async with AsyncSessionLocal() as db:
+            if not await intraday_enabled(db):
+                return
             marked = await mark_intraday_stale(db)
             await db.commit()
         log.info("intraday_close_job.done", market="US", marked=marked)
@@ -396,37 +412,35 @@ def create_scheduler() -> AsyncIOScheduler:
     )
 
     # Intraday polling setiap 5 menit (jam bursa IDX & NYSE)
-    settings = _get_settings()
-    if settings.intraday_polling_enabled:
-        _scheduler.add_job(
-            _run_intraday_poll,
-            trigger=CronTrigger(minute="*/5"),
-            id="intraday_poll",
-            name="Intraday Price Poll (5m)",
-            coalesce=True,
-            max_instances=1,
-            misfire_grace_time=60,
-        )
-        # IDX market close cleanup — 15:55 WIB
-        _scheduler.add_job(
-            _run_idx_intraday_close,
-            trigger=CronTrigger(hour=15, minute=55, timezone="Asia/Jakarta"),
-            id="idx_intraday_close",
-            name="IDX Intraday Close Cleanup",
-            coalesce=True,
-            max_instances=1,
-            misfire_grace_time=300,
-        )
-        # US market close cleanup — 16:05 EST
-        _scheduler.add_job(
-            _run_us_intraday_close,
-            trigger=CronTrigger(hour=16, minute=5, timezone="America/New_York"),
-            id="us_intraday_close",
-            name="US Intraday Close Cleanup",
-            coalesce=True,
-            max_instances=1,
-            misfire_grace_time=300,
-        )
+    _scheduler.add_job(
+        _run_intraday_poll,
+        trigger=CronTrigger(minute="*/5"),
+        id="intraday_poll",
+        name="Intraday Price Poll (5m)",
+        coalesce=True,
+        max_instances=1,
+        misfire_grace_time=60,
+    )
+    # IDX market close cleanup — 15:55 WIB
+    _scheduler.add_job(
+        _run_idx_intraday_close,
+        trigger=CronTrigger(hour=15, minute=55, timezone="Asia/Jakarta"),
+        id="idx_intraday_close",
+        name="IDX Intraday Close Cleanup",
+        coalesce=True,
+        max_instances=1,
+        misfire_grace_time=300,
+    )
+    # US market close cleanup — 16:05 EST
+    _scheduler.add_job(
+        _run_us_intraday_close,
+        trigger=CronTrigger(hour=16, minute=5, timezone="America/New_York"),
+        id="us_intraday_close",
+        name="US Intraday Close Cleanup",
+        coalesce=True,
+        max_instances=1,
+        misfire_grace_time=300,
+    )
 
     # Weekly fundamental refresh — Minggu 08:00 WIB
     _scheduler.add_job(
@@ -494,14 +508,22 @@ def create_scheduler() -> AsyncIOScheduler:
         misfire_grace_time=3600,
     )
 
-    all_jobs = [
-        "daily_backup", "health_probe", "weekly_fundamental",
-        "idx_bootstrap_check", "us_bootstrap_check", "gap_heal",
-        "staleness_mark", "refresh_stale",
-    ]
-    if settings.intraday_polling_enabled:
-        all_jobs.extend(["intraday_poll", "idx_intraday_close", "us_intraday_close"])
-    log.info("scheduler.created", jobs=all_jobs)
+    for market, hour, minute, zone in (
+        ("IDX", 17, 20, "Asia/Jakarta"),
+        ("US", 18, 5, "America/New_York"),
+    ):
+        _scheduler.add_job(
+            _run_closing_prices, args=[market], id=f"closing_prices_{market}",
+            trigger=CronTrigger(day_of_week="mon-fri", hour=hour, minute=minute, timezone=zone),
+            coalesce=True, max_instances=1, misfire_grace_time=3600,
+        )
+    # Periksa juga ketika proses baru hidup atau komputer bangun setelah jadwal terlewat.
+    _scheduler.add_job(
+        _run_closing_prices, "interval", hours=1, id="closing_prices_catchup",
+        next_run_time=datetime.now(timezone.utc), coalesce=True, max_instances=1,
+        misfire_grace_time=None,
+    )
+    log.info("scheduler.created", jobs=[job.id for job in _scheduler.get_jobs()])
     return _scheduler
 
 

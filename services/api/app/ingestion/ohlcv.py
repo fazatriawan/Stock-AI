@@ -4,6 +4,7 @@ Idempotent: bar yang sudah ada (instrument_id + session_date + provider) tidak d
 """
 from __future__ import annotations
 
+import asyncio
 from datetime import date, datetime, timedelta
 
 from sqlalchemy import select
@@ -55,7 +56,7 @@ async def ingest_ohlcv(
 
     # Fetch dari provider
     try:
-        bars = provider.get_ohlcv(instrument.canonical_symbol, start, end)
+        bars = await asyncio.to_thread(provider.get_ohlcv, instrument.canonical_symbol, start, end)
     except Exception as e:
         logger.error("Provider error saat fetch OHLCV", instrument=instrument.canonical_symbol, error=str(e))
         result.validation_errors.append(f"provider_error: {e}")

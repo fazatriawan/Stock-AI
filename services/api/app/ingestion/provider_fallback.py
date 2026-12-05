@@ -53,6 +53,7 @@ async def ingest_with_fallback(
     end: date,
     force: bool = False,
     skip_mock: bool = True,
+    free_only: bool = False,
 ) -> Optional[FallbackIngestResult]:
     """
     Coba ingest OHLCV menggunakan semua provider free untuk market secara berurutan.
@@ -93,6 +94,8 @@ async def ingest_with_fallback(
             cap = provider.capability()
         except Exception:
             cap = None
+        if free_only and (cap is None or cap.cost != "free" or "ohlcv" not in cap.datasets):
+            continue
         if quota_tracker.is_quota_exhausted(provider_name, cap):
             log.info(
                 "fallback.skip_quota_exhausted",

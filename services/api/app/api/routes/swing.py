@@ -76,6 +76,10 @@ def _to_response(setup, instr: Instrument) -> SwingSetupResponse:
         support_level=setup.support_level,
         rsi_14=setup.rsi_14,
         volume_confirmation=setup.volume_confirmation,
+        trend_regime=setup.trend_regime,
+        adx_14=setup.adx_14,
+        bb_squeeze=setup.bb_squeeze,
+        rsi_divergence=setup.rsi_divergence,
         notes=setup.notes,
         warnings=setup.warnings,
     )

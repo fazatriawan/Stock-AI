@@ -17,10 +17,11 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
 import structlog
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.investment_policy import get_or_create_default
+from app.ingestion.closing_prices import closing_bar_filter
 from app.ingestion.empty_ingest import classify_empty_ingest, mark_empty_bars
 from app.ingestion.ohlcv import ingest_ohlcv  # noqa: F401 — dipakai oleh mark_stale_from_policy path
 from app.ingestion.provider_fallback import ingest_with_fallback
@@ -139,11 +140,19 @@ async def refresh_stale_instruments(
 
     result = RefreshStaleResult(instruments_found=0, instruments_refreshed=0, bars_added=0)
 
-    # Ambil instrument_id dengan bar STALE
+    # Hanya status sesi penutupan terbaru yang menentukan kebutuhan refresh massal.
+    latest = select(
+        PriceBar.instrument_id, func.max(PriceBar.session_date).label("session_date")
+    ).where(*closing_bar_filter()).group_by(PriceBar.instrument_id).subquery()
     stale_rows = await db.execute(
         select(PriceBar.instrument_id)
-        .where(PriceBar.freshness_status == "STALE")
-        .distinct()
+        .join(latest, (latest.c.instrument_id == PriceBar.instrument_id)
+              & (latest.c.session_date == PriceBar.session_date))
+        .where(*closing_bar_filter())
+        .group_by(PriceBar.instrument_id, latest.c.session_date)
+        .having(func.max(PriceBar.freshness_status) == "STALE",
+                func.min(PriceBar.freshness_status) == "STALE")
+        .order_by(latest.c.session_date, PriceBar.instrument_id)
         .limit(limit)
     )
     instrument_ids = [r[0] for r in stale_rows.fetchall()]

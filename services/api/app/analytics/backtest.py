@@ -27,15 +27,22 @@ import math
 import numpy as np
 import pandas as pd
 
+from app.analytics.technical import (
+    calculate_dmi_adx,
+    calculate_rsi as _wilder_rsi,
+    calculate_stoch_rsi,
+)
+
 
 # ---------------------------------------------------------------------------
 # Config & Enums
 # ---------------------------------------------------------------------------
 
 class BacktestStrategy(str, Enum):
-    SMA_CROSSOVER  = "SMA_CROSSOVER"
+    SMA_CROSSOVER   = "SMA_CROSSOVER"
     RSI_MEAN_REVERT = "RSI_MEAN_REVERT"
-    MACD_SIGNAL    = "MACD_SIGNAL"
+    MACD_SIGNAL     = "MACD_SIGNAL"
+    TREND_THEN_RSI  = "TREND_THEN_RSI"
 
 
 @dataclass
@@ -57,6 +64,10 @@ class BacktestConfig:
     macd_fast: int = 12
     macd_slow: int = 26
     macd_signal: int = 9
+
+    # TREND_THEN_RSI (Purbaya regime-first) params
+    adx_period: int = 14
+    adx_threshold: float = 25.0
 
 
 # ---------------------------------------------------------------------------
@@ -169,6 +180,50 @@ def _signals_macd(df: pd.DataFrame, cfg: BacktestConfig) -> pd.Series:
     cross_down = (hist < 0) & (hist.shift(1) >= 0)
     signal[cross_up]   = 1
     signal[cross_down] = -1
+    return signal
+
+
+def _signals_trend_then_rsi(df: pd.DataFrame, cfg: BacktestConfig) -> pd.Series:
+    """
+    Strategi regime-first (Purbaya): Tren Dulu (DMI/ADX), Baru RSI/StochRSI.
+    - BUY diblokir saat STRONG_DOWNTREND (ADX >= threshold, -DI > +DI, ADX naik).
+    - Saat tren habis/sideways: beli saat RSI keluar dari oversold atau StochRSI %K cross di atas %D di area jenuh jual.
+    - Saat uptrend kuat: beli saat RSI menembus garis 50 ke atas.
+    - SELL saat STRONG_DOWNTREND baru terbentuk (cut-loss), RSI overbought di luar strong uptrend, atau RSI turun < 50 saat -DI > +DI.
+    """
+    work = df.copy()
+    if "high" not in work.columns or "low" not in work.columns:
+        work["high"] = work["close"]
+        work["low"] = work["close"]
+
+    closes = work["close"].astype(float)
+    plus_di, minus_di, adx = calculate_dmi_adx(work, cfg.adx_period)
+    rsi = _wilder_rsi(closes, cfg.rsi_period)
+    stoch_k, stoch_d = calculate_stoch_rsi(closes, cfg.rsi_period, cfg.rsi_period)
+
+    adx_rising = (adx > adx.shift(3) + 0.1) | ((adx >= 50.0) & (adx >= adx.shift(3) - 0.1))
+    strong_downtrend = (adx >= cfg.adx_threshold) & (minus_di > plus_di) & adx_rising
+    strong_uptrend = (adx >= cfg.adx_threshold) & (plus_di > minus_di)
+
+    rsi_exit_oversold = (rsi > cfg.rsi_oversold) & (rsi.shift(1) <= cfg.rsi_oversold)
+    stoch_cross_up = (stoch_k > stoch_d) & (stoch_k.shift(1) <= stoch_d.shift(1)) & (stoch_k < 30.0) & (rsi < 45.0)
+    rsi_cross_50_up = (rsi > 50.0) & (rsi.shift(1) <= 50.0)
+
+    buy = (~strong_downtrend) & (
+        rsi_exit_oversold
+        | stoch_cross_up
+        | (strong_uptrend & rsi_cross_50_up)
+    )
+
+    new_strong_down = strong_downtrend & (~strong_downtrend.shift(1, fill_value=False))
+    rsi_overbought_exit = (rsi > cfg.rsi_overbought) & (rsi.shift(1) <= cfg.rsi_overbought) & (~strong_uptrend)
+    rsi_cross_50_down = (rsi < 50.0) & (rsi.shift(1) >= 50.0) & (minus_di > plus_di)
+
+    sell = new_strong_down | rsi_overbought_exit | rsi_cross_50_down
+
+    signal = pd.Series(0, index=df.index)
+    signal[buy] = 1
+    signal[sell] = -1
     return signal
 
 
@@ -343,6 +398,8 @@ def run_backtest(
             warnings.append(f"Data terlalu pendek untuk SMA{cfg.sma_slow} (punya {len(df)} bar)")
     elif cfg.strategy == BacktestStrategy.RSI_MEAN_REVERT:
         signals = _signals_rsi(df, cfg)
+    elif cfg.strategy == BacktestStrategy.TREND_THEN_RSI:
+        signals = _signals_trend_then_rsi(df, cfg)
     else:
         signals = _signals_macd(df, cfg)
 

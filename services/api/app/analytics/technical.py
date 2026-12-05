@@ -6,10 +6,28 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date
+from enum import Enum
 from typing import Optional
 
 import numpy as np
 import pandas as pd
+
+
+class TrendRegime(str, Enum):
+    """Regime tren berbasis DMI/ADX (prinsip: tren dulu, baru oscillator)."""
+    STRONG_UPTREND = "STRONG_UPTREND"
+    EXHAUSTING_UPTREND = "EXHAUSTING_UPTREND"
+    STRONG_DOWNTREND = "STRONG_DOWNTREND"
+    EXHAUSTING_DOWNTREND = "EXHAUSTING_DOWNTREND"
+    SIDEWAYS = "SIDEWAYS"
+    UNKNOWN = "UNKNOWN"
+
+
+class RSIDivergence(str, Enum):
+    """Deteksi divergensi harga vs RSI sebagai sinyal dini pembalikan."""
+    BULLISH = "BULLISH"
+    BEARISH = "BEARISH"
+    NONE = "NONE"
 
 
 @dataclass
@@ -24,14 +42,29 @@ class TechnicalSnapshot:
     ema_50: Optional[float] = None
     # Momentum
     rsi_14: Optional[float] = None
+    rsi_above_50: Optional[bool] = None
+    rsi_divergence: RSIDivergence = RSIDivergence.NONE
+    stoch_rsi_k: Optional[float] = None
+    stoch_rsi_d: Optional[float] = None
     macd: Optional[float] = None
     macd_signal: Optional[float] = None
     macd_hist: Optional[float] = None
-    # Volatility
+    # Volatility & Bollinger Bands
     atr_14: Optional[float] = None
     realized_vol_20: Optional[float] = None
     realized_vol_60: Optional[float] = None
-    # Trend signals
+    bb_upper: Optional[float] = None
+    bb_middle: Optional[float] = None
+    bb_lower: Optional[float] = None
+    bb_width: Optional[float] = None
+    bb_pct_b: Optional[float] = None
+    bb_squeeze: Optional[bool] = None
+    # Trend & DMI/ADX
+    plus_di_14: Optional[float] = None
+    minus_di_14: Optional[float] = None
+    adx_14: Optional[float] = None
+    adx_rising: Optional[bool] = None
+    trend_regime: TrendRegime = TrendRegime.UNKNOWN
     above_sma_20: Optional[bool] = None
     above_sma_50: Optional[bool] = None
     above_sma_200: Optional[bool] = None
@@ -107,6 +140,189 @@ def calculate_atr(
     return tr.ewm(com=period - 1, min_periods=period).mean()
 
 
+def calculate_dmi_adx(
+    df: pd.DataFrame,
+    period: int = 14,
+) -> tuple[pd.Series, pd.Series, pd.Series]:
+    """
+    Hitung Wilder's DMI (+DI, -DI) dan ADX.
+    +DI vs -DI menentukan arah tren; ADX menentukan kekuatan tren.
+    """
+    high = df["high"].astype(float)
+    low = df["low"].astype(float)
+    close = df["close"].astype(float)
+    prev_close = close.shift(1)
+
+    up_move = high - high.shift(1)
+    down_move = low.shift(1) - low
+
+    plus_dm = pd.Series(
+        np.where((up_move > down_move) & (up_move > 0), up_move, 0.0),
+        index=df.index,
+        dtype=float,
+    )
+    minus_dm = pd.Series(
+        np.where((down_move > up_move) & (down_move > 0), down_move, 0.0),
+        index=df.index,
+        dtype=float,
+    )
+
+    tr = pd.concat([
+        high - low,
+        (high - prev_close).abs(),
+        (low - prev_close).abs(),
+    ], axis=1).max(axis=1)
+
+    alpha = 1.0 / period
+    smooth_tr = tr.ewm(alpha=alpha, adjust=False, min_periods=period).mean()
+    smooth_plus_dm = plus_dm.ewm(alpha=alpha, adjust=False, min_periods=period).mean()
+    smooth_minus_dm = minus_dm.ewm(alpha=alpha, adjust=False, min_periods=period).mean()
+
+    valid_tr = smooth_tr.notna() & (smooth_tr > 0)
+    plus_di = pd.Series(np.nan, index=df.index, dtype=float)
+    minus_di = pd.Series(np.nan, index=df.index, dtype=float)
+    plus_di[valid_tr] = 100.0 * smooth_plus_dm[valid_tr] / smooth_tr[valid_tr]
+    minus_di[valid_tr] = 100.0 * smooth_minus_dm[valid_tr] / smooth_tr[valid_tr]
+    zero_tr = smooth_tr.notna() & (smooth_tr == 0)
+    plus_di[zero_tr] = 0.0
+    minus_di[zero_tr] = 0.0
+
+    di_sum = plus_di + minus_di
+    dx = pd.Series(np.nan, index=df.index, dtype=float)
+    valid_sum = di_sum.notna() & (di_sum > 0)
+    dx[valid_sum] = 100.0 * (plus_di[valid_sum] - minus_di[valid_sum]).abs() / di_sum[valid_sum]
+    zero_sum = di_sum.notna() & (di_sum == 0)
+    dx[zero_sum] = 0.0
+
+    adx = dx.ewm(alpha=alpha, adjust=False, min_periods=period).mean()
+    return plus_di, minus_di, adx
+
+
+def classify_trend_regime(
+    adx: Optional[float],
+    plus_di: Optional[float],
+    minus_di: Optional[float],
+    adx_rising: Optional[bool],
+    adx_threshold: float = 25.0,
+) -> TrendRegime:
+    """
+    Klasifikasi regime tren dari DMI/ADX:
+    - ADX < threshold → SIDEWAYS (tren tidak kuat, oscillator efektif)
+    - ADX >= threshold & ADX naik → STRONG_UPTREND / STRONG_DOWNTREND
+    - ADX >= threshold & ADX datar/turun → EXHAUSTING_UPTREND / EXHAUSTING_DOWNTREND
+    """
+    if adx is None or plus_di is None or minus_di is None:
+        return TrendRegime.UNKNOWN
+    if adx < adx_threshold:
+        return TrendRegime.SIDEWAYS
+
+    rising = bool(adx_rising) if adx_rising is not None else True
+    if plus_di >= minus_di:
+        return TrendRegime.STRONG_UPTREND if rising else TrendRegime.EXHAUSTING_UPTREND
+    return TrendRegime.STRONG_DOWNTREND if rising else TrendRegime.EXHAUSTING_DOWNTREND
+
+
+def calculate_bollinger_bands(
+    closes: pd.Series,
+    period: int = 20,
+    num_std: float = 2.0,
+) -> tuple[pd.Series, pd.Series, pd.Series, pd.Series, pd.Series]:
+    """
+    Hitung Bollinger Bands: (upper, middle, lower, width, pct_b).
+    width = (upper - lower) / middle; pct_b = (close - lower) / (upper - lower).
+    """
+    middle = closes.rolling(window=period, min_periods=period).mean()
+    std = closes.rolling(window=period, min_periods=period).std(ddof=0)
+    upper = middle + num_std * std
+    lower = middle - num_std * std
+
+    band_range = upper - lower
+    width = pd.Series(np.nan, index=closes.index, dtype=float)
+    valid_mid = middle.notna() & (middle != 0)
+    width[valid_mid] = band_range[valid_mid] / middle[valid_mid]
+
+    pct_b = pd.Series(np.nan, index=closes.index, dtype=float)
+    valid_range = band_range.notna() & (band_range > 0)
+    pct_b[valid_range] = (closes[valid_range] - lower[valid_range]) / band_range[valid_range]
+    flat_range = band_range.notna() & (band_range == 0)
+    pct_b[flat_range] = 0.5
+
+    return upper, middle, lower, width, pct_b
+
+
+def calculate_stoch_rsi(
+    closes: pd.Series,
+    rsi_period: int = 14,
+    stoch_period: int = 14,
+    k_smooth: int = 3,
+    d_smooth: int = 3,
+) -> tuple[pd.Series, pd.Series]:
+    """
+    Hitung Stochastic RSI (%K, %D) dalam skala 0-100.
+    Lebih responsif daripada RSI standar saat tren mulai habis/sideways.
+    """
+    rsi = calculate_rsi(closes, rsi_period)
+    rsi_min = rsi.rolling(window=stoch_period, min_periods=stoch_period).min()
+    rsi_max = rsi.rolling(window=stoch_period, min_periods=stoch_period).max()
+    denom = rsi_max - rsi_min
+
+    raw = pd.Series(np.nan, index=closes.index, dtype=float)
+    valid = rsi.notna() & rsi_min.notna() & rsi_max.notna()
+    pos_denom = valid & (denom > 0)
+    zero_denom = valid & (denom == 0)
+    raw[pos_denom] = (rsi[pos_denom] - rsi_min[pos_denom]) / denom[pos_denom] * 100.0
+    raw[zero_denom] = 50.0
+
+    k_line = raw.rolling(window=k_smooth, min_periods=k_smooth).mean()
+    d_line = k_line.rolling(window=d_smooth, min_periods=d_smooth).mean()
+    return k_line, d_line
+
+
+def detect_rsi_divergence(
+    closes: pd.Series,
+    rsi: pd.Series,
+    lookback: int = 25,
+    pivot_window: int = 2,
+    min_rsi_diff: float = 2.0,
+) -> RSIDivergence:
+    """
+    Deteksi divergensi harga vs RSI menggunakan pivot lokal pada jendela `lookback`:
+    - BULLISH: harga membuat lower low, RSI membuat higher low.
+    - BEARISH: harga membuat higher high, RSI membuat lower high.
+    """
+    paired = pd.DataFrame({"close": closes, "rsi": rsi}).dropna().tail(lookback)
+    n = len(paired)
+    if n < pivot_window * 2 + 3:
+        return RSIDivergence.NONE
+
+    c_vals = paired["close"].to_numpy(dtype=float)
+    r_vals = paired["rsi"].to_numpy(dtype=float)
+
+    low_pivots: list[int] = []
+    high_pivots: list[int] = []
+    for i in range(pivot_window, n - pivot_window):
+        window_slice = c_vals[i - pivot_window : i + pivot_window + 1]
+        if c_vals[i] <= float(window_slice.min()):
+            low_pivots.append(i)
+        if c_vals[i] >= float(window_slice.max()):
+            high_pivots.append(i)
+
+    # Pertimbangkan juga bar terakhir sebagai potensi ekstrem terbaru
+    recent_cutoff = max(0, n - 6)
+
+    if len(low_pivots) >= 2:
+        p1, p2 = low_pivots[-2], low_pivots[-1]
+        if p2 >= recent_cutoff and c_vals[p2] < c_vals[p1] and r_vals[p2] > r_vals[p1] + min_rsi_diff:
+            return RSIDivergence.BULLISH
+
+    if len(high_pivots) >= 2:
+        p1, p2 = high_pivots[-2], high_pivots[-1]
+        if p2 >= recent_cutoff and c_vals[p2] > c_vals[p1] and r_vals[p2] < r_vals[p1] - min_rsi_diff:
+            return RSIDivergence.BEARISH
+
+    return RSIDivergence.NONE
+
+
 def compute_technical_snapshot(
     instrument_id: str,
     df: pd.DataFrame,
@@ -156,12 +372,62 @@ def compute_technical_snapshot(
     else:
         snap.missing_indicators.append("sma_200")
 
-    # RSI
+    # RSI + batas 50 + divergensi
     if len(df) >= 28:
         rsi_series = calculate_rsi(closes, 14)
         snap.rsi_14 = float(rsi_series.iloc[-1]) if not pd.isna(rsi_series.iloc[-1]) else None
+        if snap.rsi_14 is not None:
+            snap.rsi_above_50 = snap.rsi_14 > 50.0
+        snap.rsi_divergence = detect_rsi_divergence(closes, rsi_series)
     else:
         snap.missing_indicators.append("rsi_14")
+
+    # Stochastic RSI (butuh 14 RSI + 14 stoch + smoothing)
+    if len(df) >= 34:
+        stoch_k, stoch_d = calculate_stoch_rsi(closes)
+        snap.stoch_rsi_k = float(stoch_k.iloc[-1]) if not pd.isna(stoch_k.iloc[-1]) else None
+        snap.stoch_rsi_d = float(stoch_d.iloc[-1]) if not pd.isna(stoch_d.iloc[-1]) else None
+    else:
+        snap.missing_indicators.append("stoch_rsi")
+
+    # Bollinger Bands + Squeeze
+    if len(df) >= 20:
+        bb_upper, bb_mid, bb_lower, bb_width, bb_pct_b = calculate_bollinger_bands(closes, 20, 2.0)
+        snap.bb_upper = float(bb_upper.iloc[-1]) if not pd.isna(bb_upper.iloc[-1]) else None
+        snap.bb_middle = float(bb_mid.iloc[-1]) if not pd.isna(bb_mid.iloc[-1]) else None
+        snap.bb_lower = float(bb_lower.iloc[-1]) if not pd.isna(bb_lower.iloc[-1]) else None
+        snap.bb_width = float(bb_width.iloc[-1]) if not pd.isna(bb_width.iloc[-1]) else None
+        snap.bb_pct_b = float(bb_pct_b.iloc[-1]) if not pd.isna(bb_pct_b.iloc[-1]) else None
+        valid_widths = bb_width.dropna().tail(60)
+        if snap.bb_width is not None and len(valid_widths) >= 20:
+            squeeze_cutoff = float(valid_widths.quantile(0.20))
+            snap.bb_squeeze = snap.bb_width <= squeeze_cutoff
+    else:
+        snap.missing_indicators.append("bollinger_bands")
+
+    # DMI / ADX + Trend Regime
+    if len(df) >= 28 and "high" in df.columns and "low" in df.columns:
+        plus_di, minus_di, adx_series = calculate_dmi_adx(df, 14)
+        snap.plus_di_14 = float(plus_di.iloc[-1]) if not pd.isna(plus_di.iloc[-1]) else None
+        snap.minus_di_14 = float(minus_di.iloc[-1]) if not pd.isna(minus_di.iloc[-1]) else None
+        snap.adx_14 = float(adx_series.iloc[-1]) if not pd.isna(adx_series.iloc[-1]) else None
+        valid_adx = adx_series.dropna()
+        if len(valid_adx) >= 4:
+            cur_adx = float(valid_adx.iloc[-1])
+            prev_adx = float(valid_adx.iloc[-4])
+            snap.adx_rising = (cur_adx > prev_adx + 0.1) or (cur_adx >= 50.0 and cur_adx >= prev_adx - 0.1)
+        elif len(valid_adx) >= 2:
+            cur_adx = float(valid_adx.iloc[-1])
+            prev_adx = float(valid_adx.iloc[-2])
+            snap.adx_rising = (cur_adx > prev_adx) or (cur_adx >= 50.0 and cur_adx >= prev_adx - 0.1)
+        snap.trend_regime = classify_trend_regime(
+            adx=snap.adx_14,
+            plus_di=snap.plus_di_14,
+            minus_di=snap.minus_di_14,
+            adx_rising=snap.adx_rising,
+        )
+    else:
+        snap.missing_indicators.append("dmi_adx")
 
     # MACD
     if len(df) >= 35:

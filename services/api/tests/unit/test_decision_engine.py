@@ -7,13 +7,14 @@ from datetime import date
 
 
 from app.analytics.fundamental import FundamentalSnapshot
-from app.analytics.technical import TechnicalSnapshot
+from app.analytics.technical import RSIDivergence, TechnicalSnapshot, TrendRegime
 from app.decisions.engine import (
     Action,
     DecisionConfig,
     HardGateStatus,
     PortfolioContext,
     Urgency,
+    _score_technical,
     run_decision_engine,
 )
 
@@ -302,3 +303,99 @@ class TestOutputContract:
         )
         assert output.action == Action.WAIT
         assert any("1 lot minimum" in c for c in output.conditions_to_buy)
+
+
+class TestRegimeGatedTechnicalScoring:
+    """Prinsip Purbaya: Tren Dulu (DMI/ADX), Baru RSI/Oscillator."""
+
+    def test_strong_downtrend_oversold_is_penalized_not_rewarded(self) -> None:
+        falling_knife = TechnicalSnapshot(as_of=date(2026, 6, 1), instrument_id="TEST")
+        falling_knife.sufficient_data = True
+        falling_knife.above_sma_20 = False
+        falling_knife.above_sma_50 = False
+        falling_knife.above_sma_200 = False
+        falling_knife.rsi_14 = 24.0
+        falling_knife.bb_pct_b = 0.05
+        falling_knife.trend_regime = TrendRegime.STRONG_DOWNTREND
+
+        exhausting = TechnicalSnapshot(as_of=date(2026, 6, 1), instrument_id="TEST")
+        exhausting.sufficient_data = True
+        exhausting.above_sma_20 = False
+        exhausting.above_sma_50 = False
+        exhausting.above_sma_200 = False
+        exhausting.rsi_14 = 24.0
+        exhausting.bb_pct_b = 0.05
+        exhausting.stoch_rsi_k = 12.0
+        exhausting.trend_regime = TrendRegime.EXHAUSTING_DOWNTREND
+
+        score_knife = _score_technical(falling_knife)
+        score_exhaust = _score_technical(exhausting)
+        assert score_knife is not None and score_exhaust is not None
+        assert score_knife < 20.0
+        assert score_exhaust > score_knife + 20.0
+
+    def test_strong_downtrend_blocks_buy_and_warns_falling_knife(self) -> None:
+        tech = TechnicalSnapshot(as_of=date(2026, 6, 1), instrument_id="TEST")
+        tech.sufficient_data = True
+        tech.above_sma_20 = False
+        tech.above_sma_50 = False
+        tech.above_sma_200 = False
+        tech.rsi_14 = 25.0
+        tech.trend_regime = TrendRegime.STRONG_DOWNTREND
+
+        output = run_decision_engine(
+            "TEST", date(2026, 6, 1),
+            tech, make_good_fundamental(),
+            default_portfolio(owned=False), DecisionConfig(),
+        )
+        assert output.action == Action.WAIT
+        assert any("falling knife" in b for b in output.bear_case)
+        assert not any("oversold potensial" in b for b in output.bull_thesis)
+
+    def test_sideways_oversold_with_stoch_rsi_and_bb_scores_high(self) -> None:
+        tech = TechnicalSnapshot(as_of=date(2026, 6, 1), instrument_id="TEST")
+        tech.sufficient_data = True
+        tech.above_sma_200 = True
+        tech.rsi_14 = 28.0
+        tech.stoch_rsi_k = 10.0
+        tech.bb_pct_b = 0.08
+        tech.trend_regime = TrendRegime.SIDEWAYS
+
+        score = _score_technical(tech)
+        assert score is not None
+        assert score >= 70.0
+
+    def test_rsi_divergence_adjusts_score_and_thesis(self) -> None:
+        base = make_good_technical()
+        base.trend_regime = TrendRegime.SIDEWAYS
+
+        bull_snap = make_good_technical()
+        bull_snap.trend_regime = TrendRegime.SIDEWAYS
+        bull_snap.rsi_divergence = RSIDivergence.BULLISH
+
+        bear_snap = make_good_technical()
+        bear_snap.trend_regime = TrendRegime.SIDEWAYS
+        bear_snap.rsi_divergence = RSIDivergence.BEARISH
+
+        s_base = _score_technical(base)
+        s_bull = _score_technical(bull_snap)
+        s_bear = _score_technical(bear_snap)
+        assert s_base is not None and s_bull is not None and s_bear is not None
+        assert s_bull > s_base > s_bear
+
+        out_bear = run_decision_engine(
+            "TEST", date(2026, 6, 1),
+            bear_snap, make_good_fundamental(),
+            default_portfolio(owned=False), DecisionConfig(),
+        )
+        assert any("bearish RSI divergence" in b for b in out_bear.bear_case)
+
+    def test_bb_squeeze_adds_confirmation_condition(self) -> None:
+        tech = make_good_technical()
+        tech.bb_squeeze = True
+        output = run_decision_engine(
+            "TEST", date(2026, 6, 1),
+            tech, make_good_fundamental(),
+            default_portfolio(owned=False), DecisionConfig(),
+        )
+        assert any("Bollinger Squeeze" in c for c in output.conditions_to_buy)

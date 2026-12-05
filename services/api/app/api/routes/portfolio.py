@@ -13,8 +13,6 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import asyncio
-from datetime import timedelta
-
 from app.api.schemas import (
     EditPositionRequest,
     EditPositionResponse,
@@ -26,12 +24,12 @@ from app.api.schemas import (
     TradeCreateRequest,
     TradeResponse,
 )
+from app.core.config import get_settings
 from app.db.models import Instrument, PriceBar, Trade
 from app.db.session import get_db
 from app.portfolio.calculator import compute_positions, enrich_positions_with_prices
 from app.portfolio.seeder import get_or_create_default_portfolio, seed_initial_portfolio
-from app.providers.registry import get_provider_registry
-from app.ingestion.ohlcv import ingest_ohlcv
+from app.ingestion.closing_prices import ClosingPriceResult, refresh_closing_prices, closing_bar_filter, latest_session, MARKETS
 
 log = structlog.get_logger(__name__)
 router = APIRouter(prefix="/portfolio", tags=["portfolio"])
@@ -45,23 +43,30 @@ LOT_SIZE = 100  # 1 lot = 100 saham (IDX)
 async def _get_latest_prices(
     instrument_ids: list[str],
     db: AsyncSession,
-) -> dict[str, tuple[float, date]]:
+    targets: dict[str, date],
+) -> dict[str, PriceBar]:
     """Ambil harga terakhir untuk sekumpulan instrument_id dari price_bars."""
     if not instrument_ids:
         return {}
 
-    prices: dict[str, tuple[float, date]] = {}
+    prices: dict[str, PriceBar] = {}
 
     for iid in instrument_ids:
+        stmt = select(PriceBar).where(PriceBar.instrument_id == iid)
+        if get_settings().demo_mode:
+            stmt = stmt.where(PriceBar.provider != "yfinance_intraday", PriceBar.close > 0)
+        else:
+            stmt = stmt.where(*closing_bar_filter())
+        if iid in targets:
+            stmt = stmt.where(PriceBar.session_date <= targets[iid])
         result = await db.execute(
-            select(PriceBar)
-            .where(PriceBar.instrument_id == iid)
-            .order_by(PriceBar.session_date.desc())
+            stmt
+            .order_by(PriceBar.session_date.desc(), PriceBar.ingested_at.desc(), PriceBar.id.desc())
             .limit(1)
         )
         bar = result.scalar_one_or_none()
         if bar is not None:
-            prices[iid] = (float(bar.close), bar.session_date)
+            prices[iid] = bar
 
     return prices
 
@@ -133,7 +138,12 @@ async def get_portfolio_summary(db: AsyncSession = Depends(get_db)) -> Portfolio
     # Ambil instrument metadata
     instrument_ids = list(raw_positions.keys())
     instruments_map = await _get_instruments(instrument_ids, db)
-    prices_map = await _get_latest_prices(instrument_ids, db)
+    now = datetime.now(timezone.utc)
+    supported = (*MARKETS["IDX"], *MARKETS["US"])
+    sessions = {exchange: await latest_session(db, exchange, now)
+                for exchange in {inst.exchange for inst in instruments_map.values()} if exchange in supported}
+    targets = {iid: sessions[inst.exchange] for iid, inst in instruments_map.items() if inst.exchange in sessions}
+    bars = await _get_latest_prices(instrument_ids, db, targets)
 
     # Enrich posisi dengan metadata instrument
     for iid, pos in raw_positions.items():
@@ -146,7 +156,7 @@ async def get_portfolio_summary(db: AsyncSession = Depends(get_db)) -> Portfolio
             pos.sector = inst.sector
 
     # Enrich dengan harga pasar dan hitung P/L
-    raw_positions = enrich_positions_with_prices(raw_positions, prices_map)
+    raw_positions = enrich_positions_with_prices(raw_positions, {iid: (float(bar.close), bar.session_date) for iid, bar in bars.items()})
 
     # Hitung total portfolio
     total_market_value = sum(
@@ -187,6 +197,11 @@ async def get_portfolio_summary(db: AsyncSession = Depends(get_db)) -> Portfolio
             total_cost=round(pos.total_cost, 2),
             current_price=pos.current_price,
             current_price_date=pos.current_price_date,
+            expected_price_date=targets.get(pos.instrument_id),
+            price_provider=bars[pos.instrument_id].provider if pos.instrument_id in bars else None,
+            price_source_id=bars[pos.instrument_id].source_id if pos.instrument_id in bars else None,
+            failed_closing_session=instruments_map[pos.instrument_id].failed_closing_session
+                if pos.instrument_id in instruments_map else None,
             market_value=pos.market_value,
             unrealized_pnl=pos.unrealized_pnl,
             unrealized_pnl_pct=pos.unrealized_pnl_pct,
@@ -587,12 +602,12 @@ async def quick_add_position(
         from app.providers.registry import get_provider_registry
         from datetime import timedelta
 
+        market = "IDX" if exchange in ("IDX", "BEI") else "US"
+        provider = get_provider_registry().get_price_provider(market)
+
         async def _refresh() -> None:
             from app.db.session import AsyncSessionLocal
             async with AsyncSessionLocal() as bg_db:
-                registry = get_provider_registry()
-                market = "IDX" if exchange in ("IDX", "BEI") else "US"
-                provider = registry.get_primary(market)
                 end_d = date.today()
                 start_d = end_d - timedelta(days=365)
                 await ingest_ohlcv(bg_db, instrument, provider, start_d, end_d)
@@ -620,52 +635,7 @@ async def quick_add_position(
 # Refresh semua harga portfolio
 # ---------------------------------------------------------------------------
 
-@router.post("/prices/refresh")
-async def refresh_portfolio_prices(db: AsyncSession = Depends(get_db)) -> dict:
-    """
-    Trigger refresh harga untuk semua instrumen yang ada di portofolio.
-    Background task — langsung return, proses berjalan async.
-    """
-    portfolio = await get_or_create_default_portfolio(db)
-    trades = await db.execute(
-        select(Trade).where(Trade.portfolio_id == portfolio.id)
-    )
-    all_trades = trades.scalars().all()
-
-    # Kumpulkan instrument_id unik
-    instrument_ids = list({t.instrument_id for t in all_trades})
-    if not instrument_ids:
-        return {"triggered": 0, "symbols": []}
-
-    # Ambil instrumen
-    result = await db.execute(
-        select(Instrument).where(Instrument.id.in_(instrument_ids))
-    )
-    instruments = result.scalars().all()
-    registry = get_provider_registry()
-
-    end = date.today()
-    start = end - timedelta(days=7)  # refresh 7 hari terakhir saja (cepat)
-
-    triggered_symbols: list[str] = []
-
-    async def _refresh_one(instr: Instrument) -> None:
-        try:
-            from app.db.session import AsyncSessionLocal
-            async with AsyncSessionLocal() as bg_db:
-                market = "IDX" if instr.exchange in ("IDX", "BEI") else "US"
-                provider = registry.get_primary(market)
-                await ingest_ohlcv(bg_db, instr, provider, start, end)
-                await bg_db.commit()
-        except Exception as exc:
-            log.warning("portfolio.prices.refresh.error", symbol=instr.canonical_symbol, error=str(exc))
-
-    for instr in instruments:
-        asyncio.create_task(_refresh_one(instr))
-        triggered_symbols.append(instr.canonical_symbol)
-
-    return {
-        "triggered": len(instruments),
-        "symbols": [i.canonical_symbol for i in instruments],
-        "message": f"Refresh harga dimulai untuk {len(instruments)} saham di background",
-    }
+@router.post("/prices/refresh", response_model=ClosingPriceResult)
+async def refresh_portfolio_prices(db: AsyncSession = Depends(get_db), symbol: str | None = None) -> ClosingPriceResult:
+    """Kembalikan hasil setelah harga tersimpan agar dashboard dapat langsung dimuat ulang."""
+    return await refresh_closing_prices(db, symbol=symbol)

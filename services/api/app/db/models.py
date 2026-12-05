@@ -41,6 +41,8 @@ class Instrument(Base, TimestampMixin):
     company_name: Mapped[Optional[str]] = mapped_column(String(200))
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="ACTIVE")
 
+    failed_closing_session: Mapped[Optional[date]] = mapped_column(Date)
+
     aliases: Mapped[list["InstrumentAlias"]] = relationship(back_populates="instrument")
     price_bars: Mapped[list["PriceBar"]] = relationship(back_populates="instrument")
     corporate_actions: Mapped[list["CorporateAction"]] = relationship(back_populates="instrument")
@@ -85,7 +87,7 @@ class PriceBar(Base):
     __tablename__ = "price_bars"
     __table_args__ = (UniqueConstraint("instrument_id", "session_date", "provider"),)
 
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
     instrument_id: Mapped[str] = mapped_column(ForeignKey("instruments.id"), nullable=False, index=True)
     session_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
     open: Mapped[Optional[Decimal]] = mapped_column(Numeric(20, 6))
@@ -583,6 +585,7 @@ class InvestmentPolicy(Base, TimestampMixin):
     __tablename__ = "investment_policies"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    intraday_polling_enabled: Mapped[Optional[bool]] = mapped_column(Boolean)
     profile_name: Mapped[str] = mapped_column(String(50), nullable=False, unique=True, index=True)
     mode: Mapped[str] = mapped_column(String(20), nullable=False, default="BALANCED")
     max_position_weight: Mapped[Decimal] = mapped_column(Numeric(5, 4), nullable=False, default=Decimal("0.1000"))

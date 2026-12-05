@@ -30,6 +30,16 @@ from typing import Optional
 
 import pandas as pd
 
+from app.analytics.technical import (
+    RSIDivergence,
+    TrendRegime,
+    calculate_bollinger_bands,
+    calculate_dmi_adx,
+    calculate_rsi,
+    classify_trend_regime,
+    detect_rsi_divergence,
+)
+
 
 class SetupType(str, Enum):
     BREAKOUT  = "BREAKOUT"
@@ -71,6 +81,12 @@ class SwingSetup:
 
     notes: list[str]
     warnings: list[str]
+
+    # Konteks regime-first (DMI/ADX, Bollinger Squeeze, RSI Divergence)
+    trend_regime: str = TrendRegime.UNKNOWN.value
+    adx_14: Optional[float] = None
+    bb_squeeze: Optional[bool] = None
+    rsi_divergence: str = RSIDivergence.NONE.value
 
 
 # ---------------------------------------------------------------------------
@@ -129,6 +145,43 @@ def _volume_spike(df: pd.DataFrame, multiplier: float = 1.5) -> bool:
     return avg_vol > 0 and last_vol >= avg_vol * multiplier
 
 
+def _compute_regime_context(
+    df: pd.DataFrame,
+) -> tuple[TrendRegime, Optional[float], Optional[bool], RSIDivergence]:
+    """Hitung konteks regime-first: DMI/ADX, Bollinger Squeeze, dan RSI Divergence."""
+    closes = df["close"].astype(float)
+    rsi_series = calculate_rsi(closes, 14)
+    divergence = detect_rsi_divergence(closes, rsi_series)
+
+    bb_squeeze: Optional[bool] = None
+    if len(closes) >= 20:
+        _, _, _, bb_width, _ = calculate_bollinger_bands(closes, 20, 2.0)
+        valid_widths = bb_width.dropna().tail(60)
+        if not bb_width.empty and not pd.isna(bb_width.iloc[-1]) and len(valid_widths) >= 20:
+            bb_squeeze = bool(float(bb_width.iloc[-1]) <= float(valid_widths.quantile(0.20)))
+
+    regime = TrendRegime.UNKNOWN
+    adx_val: Optional[float] = None
+    if len(df) >= 28 and "high" in df.columns and "low" in df.columns:
+        plus_di, minus_di, adx_series = calculate_dmi_adx(df, 14)
+        p_val = float(plus_di.iloc[-1]) if not pd.isna(plus_di.iloc[-1]) else None
+        m_val = float(minus_di.iloc[-1]) if not pd.isna(minus_di.iloc[-1]) else None
+        adx_val = float(adx_series.iloc[-1]) if not pd.isna(adx_series.iloc[-1]) else None
+        valid_adx = adx_series.dropna()
+        adx_rising: Optional[bool] = None
+        if len(valid_adx) >= 4:
+            cur_adx = float(valid_adx.iloc[-1])
+            prev_adx = float(valid_adx.iloc[-4])
+            adx_rising = (cur_adx > prev_adx + 0.1) or (cur_adx >= 50.0 and cur_adx >= prev_adx - 0.1)
+        elif len(valid_adx) >= 2:
+            cur_adx = float(valid_adx.iloc[-1])
+            prev_adx = float(valid_adx.iloc[-2])
+            adx_rising = (cur_adx > prev_adx) or (cur_adx >= 50.0 and cur_adx >= prev_adx - 0.1)
+        regime = classify_trend_regime(adx_val, p_val, m_val, adx_rising)
+
+    return regime, adx_val, bb_squeeze, divergence
+
+
 # ---------------------------------------------------------------------------
 # Breakout detector
 # ---------------------------------------------------------------------------
@@ -139,6 +192,10 @@ def _detect_breakout(
     instrument_id: str,
     atr: Optional[float],
     rsi: Optional[float],
+    regime: TrendRegime = TrendRegime.UNKNOWN,
+    adx_val: Optional[float] = None,
+    bb_squeeze: Optional[bool] = None,
+    divergence: RSIDivergence = RSIDivergence.NONE,
 ) -> SwingSetup:
     closes = df["close"].astype(float)
     current = float(closes.iloc[-1])
@@ -175,6 +232,20 @@ def _detect_breakout(
         strength = SetupStrength.WEAK
         notes.append("Breakout lemah: volume rendah, konfirmasi kurang")
 
+    # Konteks regime-first (DMI/ADX, Bollinger Squeeze, RSI Divergence)
+    if regime == TrendRegime.STRONG_UPTREND:
+        notes.append("DMI/ADX mengonfirmasi uptrend kuat")
+    if bb_squeeze is True:
+        notes.append("Bollinger Squeeze aktif — potensi ekspansi volatilitas ke atas")
+        if strength == SetupStrength.MODERATE and vol_confirm:
+            strength = SetupStrength.STRONG
+    if divergence == RSIDivergence.BEARISH:
+        warnings.append("Bearish RSI divergence terdeteksi — waspada false breakout")
+        if strength == SetupStrength.STRONG:
+            strength = SetupStrength.MODERATE
+        elif strength == SetupStrength.MODERATE:
+            strength = SetupStrength.WEAK
+
     # Entry zone: pullback ke resistance (resistance ± ATR/2)
     atr_safe = atr if atr else current * 0.02
     entry_low  = resistance - atr_safe * 0.5
@@ -201,6 +272,8 @@ def _detect_breakout(
         atr_14=atr, resistance_level=round(resistance, 2), support_level=None,
         rsi_14=rsi, volume_confirmation=vol_confirm,
         notes=notes, warnings=warnings,
+        trend_regime=regime.value, adx_14=adx_val,
+        bb_squeeze=bb_squeeze, rsi_divergence=divergence.value,
     )
 
 
@@ -214,6 +287,10 @@ def _detect_pullback(
     instrument_id: str,
     atr: Optional[float],
     rsi: Optional[float],
+    regime: TrendRegime = TrendRegime.UNKNOWN,
+    adx_val: Optional[float] = None,
+    bb_squeeze: Optional[bool] = None,
+    divergence: RSIDivergence = RSIDivergence.NONE,
 ) -> SwingSetup:
     closes = df["close"].astype(float)
     current = float(closes.iloc[-1])
@@ -248,6 +325,24 @@ def _detect_pullback(
             stop_loss_price=None, target_price=None, risk_reward_ratio=None,
             atr_14=atr, resistance_level=None, support_level=None,
             rsi_14=rsi, volume_confirmation=False, notes=[], warnings=[],
+            trend_regime=regime.value, adx_14=adx_val,
+            bb_squeeze=bb_squeeze, rsi_divergence=divergence.value,
+        )
+
+    # Filter regime-first (Purbaya): jangan masuk pullback saat downtrend masih kuat
+    if regime == TrendRegime.STRONG_DOWNTREND:
+        return SwingSetup(
+            instrument_id=instrument_id, symbol=symbol, as_of=df["session_date"].iloc[-1],
+            setup_type=SetupType.NO_SETUP, strength=SetupStrength.WEAK,
+            current_price=current, entry_zone_low=None, entry_zone_high=None,
+            stop_loss_price=None, target_price=None, risk_reward_ratio=None,
+            atr_14=atr, resistance_level=None, support_level=round(support, 2),
+            rsi_14=rsi, volume_confirmation=False, notes=[],
+            warnings=[
+                f"Pullback ke {support_label} diblokir: DMI/ADX menunjukkan STRONG_DOWNTREND — tunggu ADX melemah"
+            ],
+            trend_regime=regime.value, adx_14=adx_val,
+            bb_squeeze=bb_squeeze, rsi_divergence=divergence.value,
         )
 
     # Konfirmasi: harga di atas support & RSI oversold/recovering
@@ -263,6 +358,15 @@ def _detect_pullback(
     else:
         strength = SetupStrength.WEAK
         warnings.append(f"Harga sedikit di bawah {support_label} — tunggu konfirmasi")
+
+    if regime == TrendRegime.EXHAUSTING_DOWNTREND:
+        notes.append("Tren turun mulai melemah (ADX datar/turun) — valid pantau oscillator")
+    if divergence == RSIDivergence.BULLISH:
+        notes.append("Bullish RSI divergence mendukung potensi pantulan")
+        if strength == SetupStrength.MODERATE:
+            strength = SetupStrength.STRONG
+    elif divergence == RSIDivergence.BEARISH:
+        warnings.append("Bearish RSI divergence terdeteksi — waspada tekanan turun lanjutan")
 
     atr_safe = atr if atr else current * 0.02
     entry_low  = support - atr_safe * 0.3
@@ -294,6 +398,8 @@ def _detect_pullback(
         atr_14=atr, resistance_level=None, support_level=round(support, 2),
         rsi_14=rsi, volume_confirmation=False,
         notes=notes, warnings=warnings,
+        trend_regime=regime.value, adx_14=adx_val,
+        bb_squeeze=bb_squeeze, rsi_divergence=divergence.value,
     )
 
 
@@ -327,11 +433,18 @@ def detect_swing_setup(
     closes = df["close"].astype(float)
     atr    = _atr(df)
     rsi    = _rsi(closes)
+    regime, adx_val, bb_squeeze, divergence = _compute_regime_context(df)
 
     # Coba breakout dulu
-    breakout = _detect_breakout(df, symbol, instrument_id, atr, rsi)
+    breakout = _detect_breakout(
+        df, symbol, instrument_id, atr, rsi,
+        regime=regime, adx_val=adx_val, bb_squeeze=bb_squeeze, divergence=divergence,
+    )
     if breakout.setup_type == SetupType.BREAKOUT:
         return breakout
 
     # Fallback ke pullback
-    return _detect_pullback(df, symbol, instrument_id, atr, rsi)
+    return _detect_pullback(
+        df, symbol, instrument_id, atr, rsi,
+        regime=regime, adx_val=adx_val, bb_squeeze=bb_squeeze, divergence=divergence,
+    )

@@ -194,3 +194,38 @@ def test_fee_reduces_return():
     r_fee = run_backtest("TEST", df.copy(), cfg_with_fee)
     if r_no.total_trades > 0:
         assert r_no.final_equity >= r_fee.final_equity
+
+
+# ---------------------------------------------------------------------------
+# TREND_THEN_RSI (Purbaya regime-first)
+# ---------------------------------------------------------------------------
+
+def test_trend_then_rsi_runs_on_oscillating():
+    df = _make_df(_oscillating(240))
+    cfg = BacktestConfig(
+        strategy=BacktestStrategy.TREND_THEN_RSI,
+        rsi_oversold=35,
+        rsi_overbought=65,
+    )
+    result = run_backtest("TEST", df, cfg)
+    assert result.strategy == "TREND_THEN_RSI"
+    assert result.bars_used == 240
+    assert result.total_trades > 0
+
+
+def test_trend_then_rsi_avoids_strong_downtrend_falling_knife():
+    # Tren turun kuat terus-menerus: RSI_MEAN_REVERT akan tertangkap di oversold,
+    # sementara TREND_THEN_RSI memblokir entry saat ADX downtrend kuat.
+    prices = [1000.0 - i * 3.0 for i in range(200)]
+    df = _make_df(prices)
+    r_plain = run_backtest("DOWN", df.copy(), BacktestConfig(strategy=BacktestStrategy.RSI_MEAN_REVERT))
+    r_regime = run_backtest("DOWN", df.copy(), BacktestConfig(strategy=BacktestStrategy.TREND_THEN_RSI))
+    assert r_regime.total_trades == 0
+    assert r_regime.final_equity >= r_plain.final_equity
+
+
+def test_trend_then_rsi_flat_no_trades():
+    df = _make_df(_flat(200))
+    cfg = BacktestConfig(strategy=BacktestStrategy.TREND_THEN_RSI)
+    result = run_backtest("FLAT", df, cfg)
+    assert result.total_trades == 0

@@ -174,3 +174,35 @@ def test_current_price_matches_last_close():
     df = _make_df(prices)
     setup = detect_swing_setup("id1", "TEST", df)
     assert setup.current_price == pytest.approx(1234.5, rel=0.001)
+
+
+# ---------------------------------------------------------------------------
+# Regime-first (Purbaya: DMI/ADX, Bollinger Squeeze, RSI Divergence)
+# ---------------------------------------------------------------------------
+
+def test_swing_setup_populates_regime_and_adx():
+    df = _make_df(_trending_up(80, 1000.0, 1600.0))
+    setup = detect_swing_setup("id1", "UP", df)
+    assert setup.adx_14 is not None
+    assert setup.trend_regime in ("STRONG_UPTREND", "EXHAUSTING_UPTREND")
+
+
+def test_strong_downtrend_blocks_pullback_near_support():
+    # Downtrend kuat sehingga -DI > +DI dan ADX naik, harga menyentuh area swing low 20 hari
+    prices = [2000.0 - i * 18.0 for i in range(70)]
+    df = _make_df(prices)
+    setup = detect_swing_setup("id1", "KNIFE", df)
+    assert setup.setup_type == SetupType.NO_SETUP
+    assert setup.trend_regime == "STRONG_DOWNTREND"
+
+
+def test_breakout_after_bb_squeeze_notes_squeeze():
+    # 40 hari volatil tinggi, lalu 25 hari sangat sempit (squeeze), lalu breakout naik dengan volume spike
+    volatile = [1000.0 + (40.0 if i % 2 == 0 else -40.0) for i in range(40)]
+    tight = [1000.0 + (0.5 if i % 2 == 0 else -0.5) for i in range(25)]
+    prices = volatile + tight + [1060.0]
+    volumes = [1_000_000] * 65 + [3_000_000]
+    df = _make_df(prices, volumes=volumes)
+    setup = detect_swing_setup("id1", "SQZBRK", df)
+    assert setup.setup_type == SetupType.BREAKOUT
+    assert setup.bb_squeeze is not None

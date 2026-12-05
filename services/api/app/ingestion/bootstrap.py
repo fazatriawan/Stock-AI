@@ -63,7 +63,7 @@ async def bootstrap_instruments(db: AsyncSession, use_mock: bool = False) -> lis
 async def bootstrap_ohlcv(
     db: AsyncSession,
     days_back: int = 365,
-    use_mock: bool = True,
+    use_mock: bool = False,
 ) -> None:
     """
     Ingest OHLCV historis untuk semua instrument yang sudah di-bootstrap.
@@ -72,11 +72,7 @@ async def bootstrap_ohlcv(
     from sqlalchemy import select
 
     registry = get_provider_registry()
-    provider = registry.get_by_name("mock") if use_mock else registry.get_primary("IDX")
-
-    if provider is None:
-        logger.error("Tidak ada provider untuk OHLCV bootstrap")
-        return
+    provider = registry.get_demo_provider() if use_mock else registry.get_price_provider("IDX")
 
     end = date.today()
     start = end - timedelta(days=days_back)

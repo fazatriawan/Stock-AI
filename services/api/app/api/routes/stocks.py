@@ -162,8 +162,17 @@ async def get_overview(
             as_of=snap.as_of,
             sma_20=snap.sma_20, sma_50=snap.sma_50, sma_200=snap.sma_200,
             ema_20=snap.ema_20, rsi_14=snap.rsi_14,
+            rsi_above_50=snap.rsi_above_50,
+            rsi_divergence=snap.rsi_divergence.value,
+            stoch_rsi_k=snap.stoch_rsi_k, stoch_rsi_d=snap.stoch_rsi_d,
             macd=snap.macd, macd_signal=snap.macd_signal, macd_hist=snap.macd_hist,
             atr_14=snap.atr_14, realized_vol_20=snap.realized_vol_20,
+            bb_upper=snap.bb_upper, bb_middle=snap.bb_middle, bb_lower=snap.bb_lower,
+            bb_width=snap.bb_width, bb_pct_b=snap.bb_pct_b, bb_squeeze=snap.bb_squeeze,
+            plus_di_14=snap.plus_di_14, minus_di_14=snap.minus_di_14,
+            adx_14=snap.adx_14, adx_rising=snap.adx_rising,
+            trend_regime=snap.trend_regime.value,
+            above_sma_20=snap.above_sma_20, above_sma_50=snap.above_sma_50,
             above_sma_200=snap.above_sma_200, golden_cross=snap.golden_cross,
             return_1d=snap.return_1d, return_5d=snap.return_5d,
             return_20d=snap.return_20d, high_52w=snap.high_52w,
@@ -444,7 +453,7 @@ async def refresh_prices(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """
-    Refresh harga dari provider (yfinance jika diaktifkan, mock jika tidak).
+    Refresh harga dari provider pasar yang mendukung OHLCV.
     Idempotent — bar yang sudah ada tidak di-insert ulang.
     Gunakan endpoint ini ketika data stale atau baru pertama kali setup.
     """
@@ -456,7 +465,7 @@ async def refresh_prices(
     # Pilih provider berdasarkan exchange instrument
     registry = get_provider_registry()
     market = "IDX" if instrument.exchange in ("IDX", "BEI") else "US"
-    provider = registry.get_primary(market)
+    provider = registry.get_price_provider(market)
 
     result = await ingest_ohlcv(db, instrument, provider, start, end)
     await db.commit()

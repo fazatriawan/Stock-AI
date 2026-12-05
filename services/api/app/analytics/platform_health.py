@@ -15,7 +15,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Optional
 
-from sqlalchemy import text
+from sqlalchemy import case, func, select
+from app.db.models import PriceBar
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.analytics.gap_detector import detect_data_gaps
@@ -81,12 +82,9 @@ async def compute_platform_health(db: AsyncSession) -> PlatformHealthResult:
     # 1. Freshness (40 pts)
     # ------------------------------------------------------------------ #
     row = await db.execute(
-        text(
-            "SELECT "
-            "  COUNT(*) AS total, "
-            "  SUM(CASE WHEN freshness_status = 'FRESH' THEN 1 ELSE 0 END) AS fresh "
-            "FROM price_bars"
-        )
+        select(func.count().label("total"),
+               func.sum(case((PriceBar.freshness_status == "FRESH", 1), else_=0)).label("fresh"))
+        .select_from(PriceBar)
     )
     r = row.one()
     total_bars = int(r.total or 0)

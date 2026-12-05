@@ -284,11 +284,26 @@ class TechnicalSnapshotResponse(BaseModel):
     sma_200: Optional[float] = None
     ema_20: Optional[float] = None
     rsi_14: Optional[float] = None
+    rsi_above_50: Optional[bool] = None
+    rsi_divergence: Optional[str] = None
+    stoch_rsi_k: Optional[float] = None
+    stoch_rsi_d: Optional[float] = None
     macd: Optional[float] = None
     macd_signal: Optional[float] = None
     macd_hist: Optional[float] = None
     atr_14: Optional[float] = None
     realized_vol_20: Optional[float] = None
+    bb_upper: Optional[float] = None
+    bb_middle: Optional[float] = None
+    bb_lower: Optional[float] = None
+    bb_width: Optional[float] = None
+    bb_pct_b: Optional[float] = None
+    bb_squeeze: Optional[bool] = None
+    plus_di_14: Optional[float] = None
+    minus_di_14: Optional[float] = None
+    adx_14: Optional[float] = None
+    adx_rising: Optional[bool] = None
+    trend_regime: Optional[str] = None
     above_sma_20: Optional[bool] = None
     above_sma_50: Optional[bool] = None
     above_sma_200: Optional[bool] = None
@@ -504,6 +519,10 @@ class PositionResponse(BaseModel):
 
     current_price: Optional[float] = None
     current_price_date: Optional[date] = None
+    expected_price_date: Optional[date] = None
+    price_provider: Optional[str] = None
+    price_source_id: Optional[str] = None
+    failed_closing_session: Optional[date] = None
     market_value: Optional[float] = None
     unrealized_pnl: Optional[float] = None
     unrealized_pnl_pct: Optional[float] = None
@@ -1267,7 +1286,7 @@ class MultibaggerListResponse(BaseModel):
 # ---------------------------------------------------------------------------
 
 class BacktestConfigRequest(BaseModel):
-    strategy: str = "SMA_CROSSOVER"     # SMA_CROSSOVER / RSI_MEAN_REVERT / MACD_SIGNAL
+    strategy: str = "SMA_CROSSOVER"     # SMA_CROSSOVER / RSI_MEAN_REVERT / MACD_SIGNAL / TREND_THEN_RSI
     initial_capital: float = 10_000_000.0
     fee_pct: float = 0.0015
     # SMA params
@@ -1281,11 +1300,14 @@ class BacktestConfigRequest(BaseModel):
     macd_fast: int = 12
     macd_slow: int = 26
     macd_signal_period: int = 9
+    # TREND_THEN_RSI params
+    adx_period: int = 14
+    adx_threshold: float = 25.0
 
     @field_validator("strategy")
     @classmethod
     def validate_strategy(cls, v: str) -> str:
-        allowed = {"SMA_CROSSOVER", "RSI_MEAN_REVERT", "MACD_SIGNAL"}
+        allowed = {"SMA_CROSSOVER", "RSI_MEAN_REVERT", "MACD_SIGNAL", "TREND_THEN_RSI"}
         if v.upper() not in allowed:
             raise ValueError(f"strategy harus salah satu dari: {allowed}")
         return v.upper()
@@ -1408,6 +1430,10 @@ class SwingSetupResponse(BaseModel):
     support_level: Optional[float] = None
     rsi_14: Optional[float] = None
     volume_confirmation: bool = False
+    trend_regime: Optional[str] = None
+    adx_14: Optional[float] = None
+    bb_squeeze: Optional[bool] = None
+    rsi_divergence: Optional[str] = None
     notes: list[str] = []
     warnings: list[str] = []
     disclaimer: str = (

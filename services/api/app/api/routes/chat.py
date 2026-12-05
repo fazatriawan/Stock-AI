@@ -80,6 +80,10 @@ async def chat(body: ChatRequest) -> ChatResponse:
     """
     settings = get_settings()
 
+    if settings.free_mode:
+        return ChatResponse(reply="Mode Gratis aktif. Ringkasan portofolio tersedia di Beranda.",
+                            model_used="none", skipped=True, skip_reason="Mode Gratis aktif")
+
     if not settings.anthropic_api_key:
         return ChatResponse(
             reply="Maaf, fitur chat belum dikonfigurasi. Tambahkan ANTHROPIC_API_KEY di .env server.",

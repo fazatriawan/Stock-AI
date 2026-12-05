@@ -6,11 +6,12 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.schemas import InvestmentPolicyResponse, InvestmentPolicyUpdateRequest
 from app.db.session import get_db
-from app.domain.investment_policy import get_or_create_default, update_policy
+from app.domain.investment_policy import get_or_create_default, intraday_enabled, update_policy
 
 router = APIRouter(prefix="/settings", tags=["settings"])
 
@@ -68,3 +69,20 @@ async def update_investment_policy(
     await db.commit()
     await db.refresh(policy)
     return _to_response(policy)
+
+
+class IntradayPreference(BaseModel):
+    enabled: bool
+
+
+@router.get("/intraday", response_model=IntradayPreference)
+async def get_intraday(db: AsyncSession = Depends(get_db)) -> IntradayPreference:
+    return IntradayPreference(enabled=await intraday_enabled(db))
+
+
+@router.put("/intraday", response_model=IntradayPreference)
+async def set_intraday(body: IntradayPreference, db: AsyncSession = Depends(get_db)) -> IntradayPreference:
+    policy = await get_or_create_default(db)
+    policy.intraday_polling_enabled = body.enabled
+    await db.commit()
+    return body

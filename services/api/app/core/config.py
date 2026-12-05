@@ -28,6 +28,8 @@ class Settings(BaseSettings):
     ai_cache_ttl_seconds: int = 3600
 
     # Budget guard (FREE-03) — default Rp0 / tidak ada langganan otomatis
+    free_mode: bool = True
+    demo_mode: bool = False
     data_monthly_budget_idr: int = 0
     ai_runtime_monthly_budget_idr: int = 0
     paid_providers_enabled: bool = False
@@ -47,7 +49,7 @@ class Settings(BaseSettings):
     openbb_pat: str = ""  # Personal Access Token openbb.co (opsional)
 
     # Intraday polling (5-menit saat jam bursa)
-    intraday_polling_enabled: bool = True
+    intraday_polling_enabled: bool = False
 
     # IDX Full Bootstrap
     idx_bootstrap_days: int = 1825  # 5 tahun histori OHLCV

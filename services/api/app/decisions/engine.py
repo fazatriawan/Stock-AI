@@ -10,7 +10,7 @@ from enum import Enum
 from typing import Optional
 
 from app.analytics.fundamental import FundamentalSnapshot
-from app.analytics.technical import TechnicalSnapshot
+from app.analytics.technical import RSIDivergence, TechnicalSnapshot, TrendRegime
 
 
 class Action(str, Enum):
@@ -123,17 +123,25 @@ class RecommendationOutput:
     data_gaps: list[str] = field(default_factory=list)
     changed_from: Optional[str] = None
     notes: str = ""
-    rule_version: str = "v1.7.1"
+    rule_version: str = "v1.8.0"
 
 
 def _score_technical(snap: TechnicalSnapshot) -> Optional[float]:
-    """Hitung skor teknikal 0-100."""
+    """
+    Hitung skor teknikal 0-100 dengan prinsip regime-first ("Tren Dulu, Baru RSI"):
+    1. Evaluasi arah & kekuatan tren (MA + DMI/ADX regime).
+    2. Interpretasi RSI, StochRSI, dan Bollinger Bands bergantung pada regime tren:
+       - STRONG_DOWNTREND: RSI oversold / lower BB bukan peluang beli (anti falling knife).
+       - SIDEWAYS / EXHAUSTING_*: oscillator (RSI + StochRSI) diberi bobot lebih tinggi.
+    3. Deteksi RSI divergence sebagai sinyal dini pembalikan arah.
+    """
     if not snap.sufficient_data:
         return None
 
     signals: list[tuple[float, float]] = []  # (weight, value 0-1)
+    regime = snap.trend_regime
 
-    # Trend vs MA
+    # 1. Trend vs MA
     if snap.above_sma_20 is not None:
         signals.append((1.5, 1.0 if snap.above_sma_20 else 0.0))
     if snap.above_sma_50 is not None:
@@ -143,24 +151,109 @@ def _score_technical(snap: TechnicalSnapshot) -> Optional[float]:
     if snap.golden_cross is not None:
         signals.append((2.0, 1.0 if snap.golden_cross else 0.0))
 
-    # RSI
+    # 2. DMI / ADX Trend Regime
+    regime_scores: dict[TrendRegime, float] = {
+        TrendRegime.STRONG_UPTREND: 0.95,
+        TrendRegime.EXHAUSTING_UPTREND: 0.65,
+        TrendRegime.SIDEWAYS: 0.50,
+        TrendRegime.EXHAUSTING_DOWNTREND: 0.40,
+        TrendRegime.STRONG_DOWNTREND: 0.05,
+    }
+    if regime in regime_scores:
+        signals.append((2.5, regime_scores[regime]))
+
+    # 3. Regime-gated RSI
     if snap.rsi_14 is not None:
         rsi = snap.rsi_14
-        if 40 <= rsi <= 65:
-            rsi_score = 0.7
-        elif rsi < 30:
-            rsi_score = 0.85  # oversold = peluang
-        elif rsi > 75:
-            rsi_score = 0.25  # overbought
+        if regime == TrendRegime.STRONG_DOWNTREND:
+            # Anti falling-knife: oversold di downtrend kuat bukan sinyal beli
+            if rsi < 30:
+                rsi_score = 0.15
+            elif rsi < 50:
+                rsi_score = 0.20
+            else:
+                rsi_score = 0.45
+            signals.append((1.0, rsi_score))
+        elif regime == TrendRegime.STRONG_UPTREND:
+            if 50 <= rsi <= 70:
+                rsi_score = 0.85
+            elif rsi > 75:
+                rsi_score = 0.45
+            elif 35 <= rsi < 50:
+                rsi_score = 0.60
+            else:
+                rsi_score = 0.50
+            signals.append((1.5, rsi_score))
+        elif regime in (
+            TrendRegime.SIDEWAYS,
+            TrendRegime.EXHAUSTING_DOWNTREND,
+            TrendRegime.EXHAUSTING_UPTREND,
+        ):
+            # Tren habis / sideways → oscillator menjadi acuan timing utama
+            if rsi < 30:
+                rsi_score = 0.85
+            elif rsi < 45:
+                rsi_score = 0.70
+            elif rsi <= 60:
+                rsi_score = 0.55
+            elif rsi > 70:
+                rsi_score = 0.20
+            else:
+                rsi_score = 0.40
+            signals.append((2.0, rsi_score))
         else:
-            rsi_score = 0.5
-        signals.append((1.5, rsi_score))
+            # Fallback saat data ADX belum tersedia
+            below_major_ma = snap.above_sma_50 is False and snap.above_sma_200 is False
+            if 40 <= rsi <= 65:
+                rsi_score = 0.70
+            elif rsi < 30:
+                rsi_score = 0.35 if below_major_ma else 0.85
+            elif rsi > 75:
+                rsi_score = 0.25
+            else:
+                rsi_score = 0.50
+            signals.append((1.5, rsi_score))
 
-    # MACD momentum
+    # 4. Stochastic RSI (hanya aktif saat tren habis / sideways)
+    if snap.stoch_rsi_k is not None and regime in (
+        TrendRegime.SIDEWAYS,
+        TrendRegime.EXHAUSTING_DOWNTREND,
+        TrendRegime.EXHAUSTING_UPTREND,
+    ):
+        k = snap.stoch_rsi_k
+        if k < 20:
+            stoch_score = 0.85
+        elif k > 80:
+            stoch_score = 0.20
+        else:
+            stoch_score = 0.50
+        signals.append((1.2, stoch_score))
+
+    # 5. RSI Divergence (sinyal dini pembalikan)
+    if snap.rsi_divergence == RSIDivergence.BULLISH:
+        if regime == TrendRegime.STRONG_DOWNTREND:
+            signals.append((1.0, 0.65))  # early watch, tetap hormati tren kuat
+        else:
+            signals.append((1.5, 0.90))
+    elif snap.rsi_divergence == RSIDivergence.BEARISH:
+        signals.append((1.5, 0.15))
+
+    # 6. Bollinger Bands position (regime-aware)
+    if snap.bb_pct_b is not None:
+        pct_b = snap.bb_pct_b
+        if regime == TrendRegime.STRONG_DOWNTREND and pct_b <= 0.10:
+            signals.append((1.0, 0.15))  # lower band di downtrend kuat rawan lanjut turun
+        elif regime in (TrendRegime.SIDEWAYS, TrendRegime.EXHAUSTING_DOWNTREND):
+            if pct_b <= 0.15:
+                signals.append((1.0, 0.80))
+            elif pct_b >= 0.85:
+                signals.append((1.0, 0.25))
+
+    # 7. MACD momentum
     if snap.macd_hist is not None and snap.macd is not None:
         signals.append((1.0, 0.75 if snap.macd_hist > 0 else 0.25))
 
-    # 52-week percentile
+    # 8. 52-week percentile
     if snap.percentile_52w is not None:
         p = snap.percentile_52w
         # sweet spot 30-70th percentile
@@ -387,8 +480,21 @@ def run_decision_engine(
         bull.append("Momentum teknikal mendukung tren positif")
     if technical.above_sma_200:
         bull.append("Harga di atas SMA200 — tren jangka panjang bullish")
-    if technical.rsi_14 and technical.rsi_14 < 35:
-        bull.append(f"RSI14={technical.rsi_14:.1f} menunjukkan area oversold potensial")
+    if technical.trend_regime == TrendRegime.STRONG_UPTREND:
+        bull.append("DMI/ADX mengonfirmasi uptrend kuat (+DI > -DI, ADX naik)")
+    if technical.rsi_14 is not None and technical.rsi_14 < 35:
+        if technical.trend_regime == TrendRegime.STRONG_DOWNTREND:
+            bear.append(
+                f"RSI14={technical.rsi_14:.1f} oversold namun ADX masih downtrend kuat — waspada falling knife"
+            )
+        elif technical.trend_regime == TrendRegime.EXHAUSTING_DOWNTREND:
+            bull.append(
+                f"Tren turun mulai melemah (ADX datar/turun) dengan RSI14={technical.rsi_14:.1f} oversold — kandidat pantauan pembalikan"
+            )
+        else:
+            bull.append(f"RSI14={technical.rsi_14:.1f} menunjukkan area oversold potensial")
+    if technical.rsi_divergence == RSIDivergence.BULLISH:
+        bull.append("Terdeteksi bullish RSI divergence — indikasi tekanan jual mulai habis")
 
     if scores.valuation and scores.valuation < 40:
         bear.append("Valuasi dinilai mahal dibanding peer/historis")
@@ -396,8 +502,12 @@ def run_decision_engine(
         bear.append("Metrik fundamental di bawah rata-rata sektor")
     if technical.above_sma_200 is False:
         bear.append("Harga di bawah SMA200 — tren jangka panjang masih bearish")
-    if technical.rsi_14 and technical.rsi_14 > 72:
+    if technical.trend_regime == TrendRegime.STRONG_DOWNTREND:
+        bear.append("DMI/ADX menunjukkan downtrend kuat (ADX naik, -DI > +DI) — jangan lawan tren")
+    if technical.rsi_14 is not None and technical.rsi_14 > 72:
         bear.append(f"RSI14={technical.rsi_14:.1f} masuk zona overbought")
+    if technical.rsi_divergence == RSIDivergence.BEARISH:
+        bear.append("Terdeteksi bearish RSI divergence — alarm dini pelemahan momentum")
     if fundamental.data_freshness == "STALE":
         bear.append("Data fundamental sudah cukup lama, perlu laporan terbaru")
 
@@ -417,6 +527,10 @@ def run_decision_engine(
         "Data fundamental Q terbaru tersedia dan terverifikasi",
         "Volume dan likuiditas memadai untuk ukuran posisi yang direncanakan",
     ]
+    if technical.bb_squeeze is True:
+        conditions_buy.append(
+            "Bollinger Squeeze aktif — tunggu konfirmasi arah ekspansi pita ke atas sebelum masuk"
+        )
 
     conditions_sell = [
         "Tesis utama terbukti salah berdasarkan data resmi",

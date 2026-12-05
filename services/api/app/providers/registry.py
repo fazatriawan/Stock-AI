@@ -6,6 +6,7 @@ Tidak pernah silent fallback ke data palsu.
 from __future__ import annotations
 
 from app.core.config import get_settings
+from app.core.exceptions import ProviderError, StockIntelligenceError
 from app.core.logging import get_logger
 from app.providers.base import MarketDataProvider, ProviderHealth, ProviderStatus
 from app.providers.circuit_breaker import all_circuit_breaker_statuses, get_circuit_breaker
@@ -29,11 +30,11 @@ class ProviderRegistry:
         # Daftarkan provider berdasarkan konfigurasi
         # Sectors — prioritas tertinggi untuk fundamental IDX (lebih akurat dari yfinance)
         if settings.sectors_enabled and settings.sectors_api_key:
-            if not settings.paid_providers_enabled:
+            if settings.free_mode or not settings.paid_providers_enabled:
                 logger.warning(
                     "budget_guard.blocked_paid_provider",
                     provider="sectors",
-                    reason="paid_providers_enabled=false",
+                    reason="mode gratis atau izin provider berbayar nonaktif",
                 )
             else:
                 sectors: MarketDataProvider = SectorsProvider(api_key=settings.sectors_api_key)
@@ -56,35 +57,35 @@ class ProviderRegistry:
             self._provider_by_name["openbb"] = openbb
             logger.info("OpenBBProvider aktif (experimental)")
 
-        # Mock selalu tersedia sebagai fallback terakhir untuk testing
-        self._mock: MarketDataProvider = MockProvider()
-        self._provider_by_name["mock"] = self._mock
+        if settings.demo_mode:
+            self._provider_by_name["mock"] = MockProvider()
+
+    def get_demo_provider(self) -> MarketDataProvider:
+        provider = self.get_by_name("mock")
+        if provider is None:
+            raise StockIntelligenceError("Data contoh hanya tersedia dalam Mode Demo.", "DEMO_DISABLED")
+        return provider
 
     def get_primary(self, market: str) -> MarketDataProvider:
-        """Ambil provider utama untuk market. Fallback ke mock jika tidak ada."""
         providers = self._providers.get(market, [])
         if providers:
             return providers[0]
-        logger.warning("Tidak ada provider terdaftar untuk market, menggunakan mock", market=market)
-        return self._mock
+        raise ProviderError(f"Provider data pasar {market} belum tersedia.")
 
-    def get_fundamental_provider(self, market: str) -> MarketDataProvider:
-        """
-        Pilih provider terbaik untuk data fundamental.
-        Untuk IDX: Sectors > yfinance > mock.
-        Untuk US: yfinance > mock.
-        """
-        if market == "IDX":
-            if "sectors" in self._provider_by_name:
-                return self._provider_by_name["sectors"]
-        providers = self._providers.get(market, [])
-        if providers:
-            return providers[0]
-        return self._mock
+    def get_price_provider(self, market: str) -> MarketDataProvider:
+        for provider in self.get_ordered(market):
+            if "ohlcv" in provider.capability().datasets:
+                return provider
+        raise ProviderError(f"Provider harga {market} belum tersedia.")
 
     def get_fallback(self, market: str) -> MarketDataProvider:
-        """Ambil provider fallback (mock)."""
-        return self._mock
+        providers = self.get_ordered(market)
+        if len(providers) > 1:
+            return providers[1]
+        raise ProviderError(f"Provider cadangan {market} belum tersedia.")
+
+    def get_fundamental_provider(self, market: str) -> MarketDataProvider:
+        return self.get_primary(market)
 
     def get_ordered(self, market: str) -> list[MarketDataProvider]:
         """

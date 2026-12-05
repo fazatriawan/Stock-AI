@@ -137,9 +137,10 @@ class SectorsProvider:
             return []
         result: list[InstrumentInfo] = []
         for item in data:
-            ticker = item.get("ticker")
+            ticker = item.get("ticker") or item.get("symbol")
             if not ticker:
                 continue
+            ticker = ticker.upper().removesuffix(".JK")
             result.append(InstrumentInfo(
                 canonical_symbol=f"IDX:{ticker}",
                 local_symbol=ticker,
@@ -148,7 +149,7 @@ class SectorsProvider:
                 currency="IDR",
                 timezone="Asia/Jakarta",
                 sector=item.get("sector"),
-                industry=item.get("sub_sector"),
+                industry=item.get("sub_sector") or item.get("industry"),
                 company_name=item.get("company_name"),
                 provider="sectors",
             ))

@@ -40,6 +40,7 @@ class ValidationError(StockIntelligenceError):
 async def stock_error_handler(request: Request, exc: StockIntelligenceError) -> JSONResponse:
     status_map = {
         "NOT_FOUND": 404,
+        "DEMO_DISABLED": 403,
         "VALIDATION_ERROR": 422,
         "INSUFFICIENT_DATA": 200,
         "DATA_STALE": 200,

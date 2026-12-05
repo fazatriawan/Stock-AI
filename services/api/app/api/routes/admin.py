@@ -43,6 +43,8 @@ async def get_setup_status(db: AsyncSession = Depends(get_db)) -> dict:
     return {
         "instruments_loaded": instr_count or 0,
         "price_bars": price_count or 0,
+        "free_mode": settings.free_mode,
+        "demo_mode": settings.demo_mode,
         "yfinance_enabled": getattr(settings, "yfinance_enabled", False),
         "is_ready": (instr_count or 0) > 0,
     }
