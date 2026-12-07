@@ -5,6 +5,7 @@ import {
   createChart,
   AreaSeries,
   CandlestickSeries,
+  HistogramSeries,
   LineSeries,
   LineStyle,
   type MouseEventParams,
@@ -25,6 +26,7 @@ interface Props {
   bars: PriceBar[];
   symbol: string;
   exchange?: string | null;
+  currency?: string | null;
   chartType?: "area" | "candlestick";
 }
 
@@ -32,6 +34,14 @@ const priceFormat = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 4 })
 
 function formatValue(value: number | null | undefined) {
   return value != null && Number.isFinite(value) ? priceFormat.format(value) : "—";
+}
+
+function formatVolume(v: number | null | undefined) {
+  if (v == null || !Number.isFinite(v)) return "—";
+  if (v >= 1_000_000_000) return `${(v / 1_000_000_000).toFixed(2)}B`;
+  if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(2)}M`;
+  if (v >= 1_000) return `${(v / 1_000).toFixed(1)}K`;
+  return v.toLocaleString("id-ID");
 }
 
 function prepareHud(bars: PriceBar[]) {
@@ -57,7 +67,7 @@ function prepareHud(bars: PriceBar[]) {
   return { series, rows, labels: Object.keys(lines) };
 }
 
-export function PriceChart({ bars, symbol, exchange, chartType = "area" }: Props) {
+export function PriceChart({ bars, symbol, exchange, currency, chartType = "area" }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<ReturnType<typeof createChart> | null>(null);
 
@@ -71,6 +81,7 @@ export function PriceChart({ bars, symbol, exchange, chartType = "area" }: Props
   const [showDmi, setShowDmi] = useState(false);
   const [showRsi, setShowRsi] = useState(false);
   const [showStochRsi, setShowStochRsi] = useState(false);
+  const [showVolume, setShowVolume] = useState(true);
 
   const isPurbayaPreset = showMA && showBB && showDmi && showRsi;
 
@@ -91,7 +102,7 @@ export function PriceChart({ bars, symbol, exchange, chartType = "area" }: Props
   }
 
   const activeSubPanes = Number(showDmi) + Number(showRsi) + Number(showStochRsi);
-  const chartHeight = 280 + activeSubPanes * 125;
+  const chartHeight = 320 + activeSubPanes * 125;
 
   useEffect(() => {
     if (!containerRef.current || bars.length === 0) return;
@@ -161,6 +172,30 @@ export function PriceChart({ bars, symbol, exchange, chartType = "area" }: Props
         value: b.adj_close ?? b.close,
       }));
       series.setData(data);
+    }
+
+    // Volume histogram (overlaid on main pane, separate price scale)
+    if (showVolume) {
+      const hasVolume = bars.some(b => b.volume != null && b.volume > 0);
+      if (hasVolume) {
+        const volSeries = chart.addSeries(HistogramSeries, {
+          color: "rgba(100,116,139,0.35)",
+          priceFormat: { type: "volume" },
+          priceScaleId: "volume",
+        });
+        chart.priceScale("volume").applyOptions({
+          scaleMargins: { top: 0.75, bottom: 0 },
+          visible: false,
+        });
+        const volData = bars
+          .filter(b => b.volume != null)
+          .map(b => ({
+            time: b.session_date.slice(0, 10) as `${number}-${number}-${number}`,
+            value: b.volume!,
+            color: b.close >= (b.open ?? b.close) ? "rgba(16,185,129,0.25)" : "rgba(239,68,68,0.25)",
+          }));
+        volSeries.setData(volData);
+      }
     }
 
     // Overlay SMA 20 & SMA 50
@@ -368,7 +403,7 @@ export function PriceChart({ bars, symbol, exchange, chartType = "area" }: Props
       chart.remove();
       chartRef.current = null;
     };
-  }, [bars, hud, chartType, symbol, showMA, showBB, showDmi, showRsi, showStochRsi, chartHeight]);
+  }, [bars, hud, chartType, symbol, showMA, showBB, showDmi, showRsi, showStochRsi, showVolume, chartHeight]);
 
   if (bars.length === 0) {
     return (
@@ -416,6 +451,9 @@ export function PriceChart({ bars, symbol, exchange, chartType = "area" }: Props
           <button type="button" onClick={() => setShowStochRsi((v) => !v)} className={toggleClass(showStochRsi)}>
             Stoch RSI
           </button>
+          <button type="button" onClick={() => setShowVolume((v) => !v)} className={toggleClass(showVolume)}>
+            Volume
+          </button>
         </div>
 
         <div className="flex items-center gap-1.5">
@@ -452,10 +490,17 @@ export function PriceChart({ bars, symbol, exchange, chartType = "area" }: Props
           <dl className="flex flex-wrap gap-x-4 gap-y-1">
             {Object.entries({ O: row.bar.open, H: row.bar.high, L: row.bar.low, C: row.bar.close,
               ...(chartType === "area" && row.bar.adj_close != null && row.bar.adj_close !== row.bar.close
-                ? { "C disesuaikan": row.bar.adj_close } : {}), Volume: row.bar.volume,
+                ? { "C adj": row.bar.adj_close } : {}),
             }).map(([label, value]) => (
-              <div key={label} className="flex gap-1"><dt className="text-slate-400">{label}</dt><dd>{formatValue(value)}</dd></div>
+              <div key={label} className="flex gap-1">
+                <dt className="text-slate-400">{label}</dt>
+                <dd>{formatValue(value)}{value != null && currency ? <span className="text-slate-500 ml-0.5">{currency}</span> : null}</dd>
+              </div>
             ))}
+            <div className="flex gap-1">
+              <dt className="text-slate-400">Vol</dt>
+              <dd>{formatVolume(row.bar.volume)}</dd>
+            </div>
           </dl>
           <dl className="flex flex-wrap gap-x-4 gap-y-1 border-t border-slate-700/60 pt-2">
             {hud.labels.map(label => (
