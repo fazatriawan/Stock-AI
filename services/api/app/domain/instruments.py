@@ -188,6 +188,11 @@ async def upsert_instrument(
         instrument.industry = info.industry or instrument.industry
         instrument.company_name = info.company_name or instrument.company_name
         instrument.status = "ACTIVE"
+        # Perbaiki exchange/currency jika sebelumnya disimpan sebagai placeholder
+        if info.exchange and info.exchange not in ("US", "IDX"):
+            instrument.exchange = info.exchange
+        if info.currency:
+            instrument.currency = info.currency
 
     await db.flush()
     return instrument
