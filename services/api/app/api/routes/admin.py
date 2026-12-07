@@ -164,6 +164,62 @@ async def get_job_history() -> dict:
     ).model_dump()
 
 
+@router.post("/instruments/add")
+async def add_instrument(
+    ticker: str,
+    exchange: str = "US",
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """
+    Tambah satu instrument ke DB via yfinance lookup.
+    exchange: "US" (default) atau "IDX" (append .JK ke ticker).
+    Idempotent — aman dijalankan berulang kali.
+    """
+    from app.domain.instruments import upsert_instrument
+    from app.providers.base import InstrumentInfo
+    import yfinance as yf
+
+    yf_ticker = ticker + ".JK" if exchange == "IDX" else ticker
+    try:
+        tk = yf.Ticker(yf_ticker)
+        info = tk.info or {}
+    except Exception as e:
+        return {"error": f"yfinance gagal: {e}", "ticker": ticker}
+
+    if not info.get("shortName") and not info.get("longName"):
+        return {"error": "Ticker tidak ditemukan di yfinance", "ticker": ticker, "yf_ticker": yf_ticker}
+
+    qt = info.get("quoteType", "EQUITY")
+    asset_type = "ETF" if qt in ("ETF", "MUTUALFUND") else "EQUITY"
+    currency = info.get("currency", "IDR" if exchange == "IDX" else "USD")
+    tz = "Asia/Jakarta" if exchange == "IDX" else "America/New_York"
+    country = "ID" if exchange == "IDX" else "US"
+
+    canonical = f"{exchange}:{ticker}"
+    instr_info = InstrumentInfo(
+        canonical_symbol=canonical,
+        local_symbol=ticker,
+        exchange=exchange,
+        country=country,
+        currency=currency,
+        timezone=tz,
+        company_name=info.get("shortName") or info.get("longName"),
+        asset_type=asset_type,
+        sector=info.get("sector"),
+        industry=info.get("industry"),
+        provider="yfinance",
+    )
+    instrument = await upsert_instrument(db, instr_info)
+    await db.commit()
+    return {
+        "status": "ok",
+        "canonical_symbol": instrument.canonical_symbol,
+        "asset_type": instrument.asset_type,
+        "company_name": instrument.company_name,
+        "currency": instrument.currency,
+    }
+
+
 @router.post("/backup/trigger")
 async def trigger_backup() -> dict:
     """

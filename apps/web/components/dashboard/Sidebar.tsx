@@ -33,6 +33,7 @@ const CORE_ITEMS = [
 
 // Item lanjutan — collapse by default
 const ADVANCED_ITEMS = [
+  { href: "/screener/etf", label: "Pembanding ETF", icon: BarChart2 },
   { href: "/alerts", label: "Alert Rules", icon: Bell },
   { href: "/portfolio/import", label: "Import Transaksi", icon: Upload },
   { href: "/daily", label: "Daily Intelligence", icon: CalendarDays },

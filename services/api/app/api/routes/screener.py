@@ -485,3 +485,86 @@ async def get_screener_insight(body: ScreenerInsightRequest) -> dict:
         model=cfg.anthropic_model or None,
     )
     return result
+
+
+# ---------------------------------------------------------------------------
+# ETF Compare
+# ---------------------------------------------------------------------------
+
+@router.get("/etf/compare")
+async def compare_etfs(
+    symbols: str = Query(..., description="Daftar canonical_symbol dipisah koma, mis. US:VT,US:VOO,US:EIDO"),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """
+    Bandingkan 2–5 ETF. Kembalikan metadata dari yfinance: indeks, biaya, bursa, cakupan.
+    Data sumber: yfinance (live). Field kosong = "Data belum tersedia".
+    """
+    from app.analytics.etf_info import fetch_etf_info
+    from app.domain.instruments import resolve_instrument
+
+    symbol_list = [s.strip() for s in symbols.split(",") if s.strip()][:5]
+    if len(symbol_list) < 1:
+        return {"error": "Minimal 1 simbol"}
+
+    items = []
+    for sym in symbol_list:
+        instr = await resolve_instrument(db, sym)
+        # Tentukan ticker yfinance: US = lokal, IDX = lokal + .JK
+        if instr:
+            local = instr.local_symbol
+            exchange = instr.exchange
+            ticker = local + ".JK" if exchange == "IDX" else local
+            asset_type = getattr(instr, "asset_type", "EQUITY")
+            company_name = instr.company_name
+        else:
+            # Instrument belum di DB — coba pakai local symbol dari canonical
+            parts = sym.split(":")
+            local = parts[1] if len(parts) == 2 else sym
+            exchange = parts[0] if len(parts) == 2 else "US"
+            ticker = local + ".JK" if exchange == "IDX" else local
+            asset_type = "UNKNOWN"
+            company_name = None
+
+        yf_data = await _run_in_thread(fetch_etf_info, ticker)
+
+        item = {
+            "canonical_symbol": sym,
+            "local_symbol": local,
+            "exchange": exchange,
+            "asset_type": asset_type,
+            "company_name": company_name or yf_data.get("name"),
+            "in_db": instr is not None,
+            # ETF metadata
+            "index_tracked": yf_data.get("index_tracked") or "Data belum tersedia",
+            "strategy": yf_data.get("strategy") or "Data belum tersedia",
+            "expense_ratio": yf_data.get("expense_ratio"),
+            "expense_ratio_display": yf_data.get("expense_ratio_pct") or "Data belum tersedia",
+            "fund_family": yf_data.get("fund_family") or "Data belum tersedia",
+            "currency": yf_data.get("currency") or (instr.currency if instr else None) or "Data belum tersedia",
+            "total_assets_usd": yf_data.get("total_assets_usd"),
+            "ytd_return": yf_data.get("ytd_return"),
+            "three_year_return": yf_data.get("three_year_return"),
+            "five_year_return": yf_data.get("five_year_return"),
+            "inception_date": yf_data.get("inception_date"),
+            "summary": yf_data.get("summary") or "Data belum tersedia",
+            "source": yf_data.get("source", "yfinance"),
+            "effective_at": yf_data.get("effective_at"),
+            "data_available": yf_data.get("data_available", False),
+        }
+        items.append(item)
+
+    from datetime import datetime, timezone
+    return {
+        "items": items,
+        "count": len(items),
+        "as_of": datetime.now(tz=timezone.utc).isoformat(),
+        "note": "Data dari yfinance. Expense ratio bersifat indikatif — verifikasi ke prospektus ETF.",
+    }
+
+
+async def _run_in_thread(fn, *args):
+    """Jalankan fungsi sinkron di thread pool agar tidak memblok event loop."""
+    import asyncio
+    loop = asyncio.get_event_loop()
+    return await loop.run_in_executor(None, fn, *args)

@@ -133,6 +133,10 @@ US_HARDCODED_TICKERS: dict[str, tuple[str, str]] = {
     "EEM":   ("iShares MSCI Emerging Markets ETF", "NYSE"),
     "ARKK":  ("ARK Innovation ETF", "NYSE"),
     "SQQQ":  ("ProShares UltraPro Short QQQ", "NASDAQ"),
+    "VT":    ("Vanguard Total World Stock ETF", "NYSE"),
+    "VOO":   ("Vanguard S&P 500 ETF", "NYSE"),
+    "VGT":   ("Vanguard Information Technology ETF", "NYSE"),
+    "EIDO":  ("iShares MSCI Indonesia ETF", "NYSE"),
 }
 
 
@@ -146,7 +150,7 @@ def _ticker_to_instrument_info(ticker: str, name: str, exchange: str) -> Instrum
         currency="USD",
         timezone="America/New_York",
         company_name=name,
-        asset_type="ETF" if ticker in {"SPY", "QQQ", "IWM", "GLD", "TLT", "VTI", "VEA", "EEM", "ARKK", "SQQQ"} else "EQUITY",
+        asset_type="ETF" if ticker in {"SPY", "QQQ", "IWM", "GLD", "TLT", "VTI", "VEA", "EEM", "ARKK", "SQQQ", "VT", "VOO", "VGT", "EIDO"} else "EQUITY",
         provider="yfinance",
     )
 

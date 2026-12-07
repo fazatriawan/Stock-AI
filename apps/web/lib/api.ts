@@ -514,6 +514,12 @@ export interface Position {
   unrealized_pnl: number | null;
   unrealized_pnl_pct: number | null;
   market_value_idr: number | null;
+  // IDR P/L decomposition (USD positions only)
+  unrealized_pnl_idr: number | null;
+  price_effect_idr: number | null;
+  fx_effect_idr: number | null;
+  avg_purchase_fx_rate: number | null;
+  fx_pnl_calculable: boolean;
   weight: number;
   trade_count: number;
   first_buy_date: string | null;
@@ -775,6 +781,7 @@ export type DecisionSummary = {
   canonical_symbol: string;
   company_name: string | null;
   sector: string | null;
+  exchange: string;
   action: string;
   urgency: string;
   composite_score: number | null;
@@ -784,10 +791,44 @@ export type DecisionSummary = {
   owned: boolean;
   portfolio_weight: number | null;
   current_price: number | null;
+  ips_weight_pct: number | null;
+  ips_max_pct: number | null;
+  ips_headroom_pct: number | null;
   bull_thesis: string[];
   bear_case: string[];
   data_gaps: string[];
   factor_scores: Record<string, number | null>;
+};
+
+export type EtfCompareItem = {
+  canonical_symbol: string;
+  local_symbol: string;
+  exchange: string;
+  asset_type: string;
+  company_name: string | null;
+  in_db: boolean;
+  index_tracked: string;
+  strategy: string;
+  expense_ratio: number | null;
+  expense_ratio_display: string;
+  fund_family: string;
+  currency: string;
+  total_assets_usd: number | null;
+  ytd_return: number | null;
+  three_year_return: number | null;
+  five_year_return: number | null;
+  inception_date: number | null;
+  summary: string;
+  source: string;
+  effective_at: string | null;
+  data_available: boolean;
+};
+
+export type EtfCompareResponse = {
+  items: EtfCompareItem[];
+  count: number;
+  as_of: string;
+  note: string;
 };
 
 export type DecisionList = {
@@ -1219,6 +1260,9 @@ export const api = {
       method: "PUT", body: JSON.stringify({ enabled }),
     }),
   },
+  policy: {
+    get: () => apiFetch<Record<string, unknown>>("/settings/policy"),
+  },
   portfolio: {
     summary: () => apiFetch<PortfolioSummary>("/portfolio"),
     trades: () => apiFetch<Trade[]>("/portfolio/trades"),
@@ -1327,6 +1371,8 @@ export const api = {
       if (filters.limit) params.set("limit", String(filters.limit));
       return apiFetch<MultibaggerList>(`/screener/multibagger?${params.toString()}`);
     },
+    etfCompare: (symbols: string[]) =>
+      apiFetch<EtfCompareResponse>(`/screener/etf/compare?symbols=${encodeURIComponent(symbols.join(","))}`),
   },
   performance: {
     get: (range = "6m") => apiFetch<PortfolioPerformance>(`/portfolio/performance?range=${range}`),

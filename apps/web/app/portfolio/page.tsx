@@ -78,11 +78,35 @@ function PositionRow({
       </td>
       <td className="py-3 px-4 text-right text-sm">
         {pos.unrealized_pnl !== null ? (
-          <div className={isPos ? "text-emerald-400" : "text-red-400"}>
-            {isPos ? "+" : ""}{formatCurrency(pos.unrealized_pnl)}
-            <div className="text-xs">
-              {isPos ? "+" : ""}{formatPercent(pos.unrealized_pnl_pct)}
+          <div>
+            <div className={isPos ? "text-emerald-400" : "text-red-400"}>
+              {isPos ? "+" : ""}{formatCurrency(pos.unrealized_pnl)}
+              <span className="text-xs ml-1 opacity-80">
+                {isPos ? "+" : ""}{formatPercent(pos.unrealized_pnl_pct)}
+              </span>
             </div>
+            {/* IDR P/L decomposition untuk USD positions */}
+            {pos.currency === "USD" && pos.unrealized_pnl_idr != null && (
+              <div className="text-xs mt-0.5 space-y-0.5">
+                <div className={pos.unrealized_pnl_idr >= 0 ? "text-emerald-500" : "text-red-500"}>
+                  {pos.unrealized_pnl_idr >= 0 ? "+" : ""}Rp {Math.abs(pos.unrealized_pnl_idr).toLocaleString("id-ID", { maximumFractionDigits: 0 })} total IDR
+                </div>
+                {pos.price_effect_idr != null && (
+                  <div className="text-slate-500">
+                    harga: {pos.price_effect_idr >= 0 ? "+" : ""}Rp {pos.price_effect_idr.toLocaleString("id-ID", { maximumFractionDigits: 0 })}
+                    {pos.fx_effect_idr != null && (
+                      <span className="ml-1">FX: {pos.fx_effect_idr >= 0 ? "+" : ""}Rp {pos.fx_effect_idr.toLocaleString("id-ID", { maximumFractionDigits: 0 })}</span>
+                    )}
+                  </div>
+                )}
+                {pos.avg_purchase_fx_rate != null && (
+                  <div className="text-slate-600">kurs beli: Rp {pos.avg_purchase_fx_rate.toLocaleString("id-ID", { maximumFractionDigits: 0 })}</div>
+                )}
+              </div>
+            )}
+            {pos.currency === "USD" && !pos.fx_pnl_calculable && pos.unrealized_pnl_idr == null && (
+              <div className="text-xs text-slate-500 mt-0.5">IDR P/L belum bisa dihitung (kurs historis tidak tersedia)</div>
+            )}
           </div>
         ) : <span className="text-slate-300">—</span>}
       </td>

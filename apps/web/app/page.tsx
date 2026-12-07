@@ -43,6 +43,7 @@ function AssetBadge({ type }: { type: string }) {
 export default function OverviewPage() {
   const [portfolio, setPortfolio] = useState<PortfolioSummary | null>(null);
   const [summary, setSummary] = useState<DashboardSummaryResponse | null>(null);
+  const [allocBreach, setAllocBreach] = useState(0.25); // batas dari IPS, default 25%
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [feedback, setFeedback] = useState("");
@@ -50,12 +51,17 @@ export default function OverviewPage() {
 
   const load = useCallback(async () => {
     try {
-      const [port, sum] = await Promise.allSettled([
+      const [port, sum, policy] = await Promise.allSettled([
         api.portfolio.summary(),
         api.summary.get(),
+        api.policy.get(),
       ]);
       if (port.status === "fulfilled") setPortfolio(port.value);
       if (sum.status === "fulfilled") setSummary(sum.value);
+      if (policy.status === "fulfilled" && policy.value) {
+        const maxWt = Number(policy.value.max_position_weight);
+        if (!isNaN(maxWt) && maxWt > 0) setAllocBreach(maxWt);
+      }
       if (port.status === "rejected") setError(port.reason instanceof Error ? port.reason.message : "Portofolio gagal dimuat.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Data gagal dimuat.");
@@ -134,13 +140,13 @@ export default function OverviewPage() {
     }
   }
 
-  // Allocation breach: posisi yang melebihi 25% portofolio
+  // Allocation breach: posisi yang melebihi batas IPS
   for (const p of positions) {
-    if (p.weight > 0.25) {
+    if (p.weight > allocBreach) {
       reviewItems.push({
         key: `alloc-${p.canonical_symbol}`,
         label: p.canonical_symbol,
-        reason: `Bobot portofolio ${(p.weight * 100).toFixed(1)}% — melebihi batas 25% per posisi`,
+        reason: `Bobot portofolio ${(p.weight * 100).toFixed(1)}% — melebihi batas IPS ${(allocBreach * 100).toFixed(0)}% per posisi`,
         href: `/portfolio`,
         badge: "alokasi",
       });

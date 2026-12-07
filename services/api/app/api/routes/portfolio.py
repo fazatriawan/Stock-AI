@@ -195,6 +195,11 @@ async def get_portfolio_summary(db: AsyncSession = Depends(get_db)) -> Portfolio
         except Exception:
             log.warning("portfolio.fx_rate_failed")
 
+    # Kumpulkan trade per instrument untuk menghitung rata-rata kurs pembelian
+    trades_by_instrument: dict[str, list] = {}
+    for t in trades:
+        trades_by_instrument.setdefault(t.instrument_id, []).append(t)
+
     # Convert ke response model
     positions_resp = []
     total_idr_value: float = 0.0
@@ -211,6 +216,47 @@ async def get_portfolio_summary(db: AsyncSession = Depends(get_db)) -> Portfolio
                 total_idr_value += mv_idr
             else:
                 idr_value_complete = False
+
+        # Hitung rata-rata kurs pembelian dan dekomposisi P/L IDR (hanya untuk USD)
+        unrealized_pnl_idr = None
+        price_effect_idr = None
+        fx_effect_idr = None
+        avg_purchase_fx_rate = None
+        fx_pnl_calculable = True
+
+        if pos_currency == "USD" and usd_idr_rate is not None and pos.shares > 0:
+            pos_trades = [t for t in trades_by_instrument.get(pos.instrument_id, [])
+                          if t.side == "BUY"]
+            if pos_trades:
+                try:
+                    from app.ingestion.fx_rates import get_usd_idr_rate as _get_fx
+                    # Hitung weighted average kurs pembelian
+                    total_cost_usd = sum(float(t.shares) * float(t.price) for t in pos_trades)
+                    if total_cost_usd > 0:
+                        weighted_fx = 0.0
+                        for t in pos_trades:
+                            trade_cost = float(t.shares) * float(t.price)
+                            try:
+                                fx_rate_t, _, _ = await asyncio.get_event_loop().run_in_executor(
+                                    None, _get_fx, t.trade_date
+                                )
+                                weighted_fx += fx_rate_t * (trade_cost / total_cost_usd)
+                            except Exception:
+                                fx_pnl_calculable = False
+                                break
+
+                        if fx_pnl_calculable and weighted_fx > 0:
+                            avg_purchase_fx_rate = round(weighted_fx, 0)
+                            if pos.unrealized_pnl is not None:
+                                # Dekomposisi: price_effect = P/L harga × kurs sekarang
+                                price_effect_idr = round(pos.unrealized_pnl * usd_idr_rate, 0)
+                                # fx_effect = biaya_beli × (kurs_sekarang - kurs_beli)
+                                fx_effect_idr = round(pos.total_cost * (usd_idr_rate - weighted_fx), 0)
+                                unrealized_pnl_idr = round(price_effect_idr + fx_effect_idr, 0)
+                except Exception:
+                    fx_pnl_calculable = False
+            elif not pos_trades:
+                fx_pnl_calculable = False
 
         positions_resp.append(PositionResponse(
             instrument_id=pos.instrument_id,
@@ -236,6 +282,11 @@ async def get_portfolio_summary(db: AsyncSession = Depends(get_db)) -> Portfolio
             unrealized_pnl=pos.unrealized_pnl,
             unrealized_pnl_pct=pos.unrealized_pnl_pct,
             market_value_idr=round(mv_idr, 0) if mv_idr is not None else None,
+            unrealized_pnl_idr=unrealized_pnl_idr,
+            price_effect_idr=price_effect_idr,
+            fx_effect_idr=fx_effect_idr,
+            avg_purchase_fx_rate=avg_purchase_fx_rate,
+            fx_pnl_calculable=fx_pnl_calculable,
             weight=pos.weight,
             trade_count=pos.trade_count,
             first_buy_date=pos.first_buy_date,

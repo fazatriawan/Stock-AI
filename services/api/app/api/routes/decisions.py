@@ -26,6 +26,7 @@ from app.decisions.engine import (
 from app.ingestion.ohlcv import check_data_staleness
 from app.portfolio.calculator import compute_positions, enrich_positions_with_prices
 from app.portfolio.seeder import get_or_create_default_portfolio
+from app.domain.investment_policy import get_or_create_default as get_policy
 
 import pandas as pd
 
@@ -74,6 +75,10 @@ async def list_decisions(
     today = date.today()
     config = DecisionConfig()
     results: list[DecisionSummaryResponse] = []
+
+    # Ambil IPS untuk limit alokasi
+    policy = await get_policy(db)
+    ips_max = float(policy.max_position_weight)  # 0.0–1.0
 
     # --- 1. Portfolio positions ---
     portfolio = await get_or_create_default_portfolio(db)
@@ -154,11 +159,13 @@ async def list_decisions(
             if not df.empty:
                 current_price = float(df["close"].iloc[-1])
 
+            headroom_pct = round((ips_max - pos.weight) * 100, 1) if pos.weight <= ips_max else 0.0
             results.append(DecisionSummaryResponse(
                 instrument_id=iid,
                 canonical_symbol=instr.canonical_symbol,
                 company_name=instr.company_name,
                 sector=instr.sector,
+                exchange=instr.exchange,
                 action=output.action.value,
                 urgency=output.urgency.value,
                 composite_score=round(output.composite_score, 1) if output.composite_score is not None else None,
@@ -168,6 +175,9 @@ async def list_decisions(
                 owned=True,
                 portfolio_weight=round(pos.weight * 100, 1),
                 current_price=current_price,
+                ips_weight_pct=round(pos.weight * 100, 1),
+                ips_max_pct=round(ips_max * 100, 1),
+                ips_headroom_pct=headroom_pct,
                 bull_thesis=output.bull_thesis[:2],
                 bear_case=output.bear_case[:2],
                 data_gaps=output.data_gaps[:3],
@@ -235,6 +245,7 @@ async def list_decisions(
                 canonical_symbol=instr.canonical_symbol,
                 company_name=instr.company_name,
                 sector=instr.sector,
+                exchange=instr.exchange,
                 action=output.action.value,
                 urgency=output.urgency.value,
                 composite_score=round(output.composite_score, 1) if output.composite_score is not None else None,

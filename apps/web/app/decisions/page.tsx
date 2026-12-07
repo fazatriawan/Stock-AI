@@ -87,27 +87,41 @@ function DecisionCard({ d }: { d: DecisionSummary }) {
           <p className="text-xs text-slate-300 italic">{d.hard_gate_reason}</p>
         )}
 
-        {/* Feasibility summary untuk sinyal beli/tambah */}
-        {!hasGateBlock && (d.action === "BUY" || d.action === "ADD_CANDIDATE") && d.current_price != null && (
-          <div className="flex items-center gap-3 text-xs">
-            {(() => {
-              const exch = d.canonical_symbol.split(":")[0];
-              const isIDX = exch === "IDX" || exch === "BEI";
+        {/* Feasibility summary: biaya + IPS headroom */}
+        {!hasGateBlock && (
+          <div className="space-y-1">
+            {/* Biaya 1 lot/saham */}
+            {(d.action === "BUY" || d.action === "ADD_CANDIDATE") && d.current_price != null && (() => {
+              const isIDX = d.exchange === "IDX" || d.exchange === "BEI";
               const lotSize = isIDX ? 100 : 1;
               const lotCost = d.current_price * lotSize;
               const currency = isIDX ? "IDR" : "USD";
               return (
-                <span className="text-slate-400">
-                  {isIDX ? "1 lot" : "1 saham"} ≈{" "}
-                  <span className="text-sky-300">
-                    {currency === "IDR"
-                      ? `Rp ${lotCost.toLocaleString("id-ID", { maximumFractionDigits: 0 })}`
-                      : `$${lotCost.toFixed(2)}`}
+                <div className="flex items-center gap-2 text-xs">
+                  <span className="text-slate-400">
+                    {isIDX ? "Min 1 lot (100 saham)" : "1 saham (lot size = 1)"} ≈{" "}
+                    <span className="text-sky-300 font-medium">
+                      {currency === "IDR"
+                        ? `Rp ${lotCost.toLocaleString("id-ID", { maximumFractionDigits: 0 })}`
+                        : `$${lotCost.toFixed(2)}`}
+                    </span>
                   </span>
-                </span>
+                </div>
               );
             })()}
-            <span className="text-emerald-600 text-[10px]">✓ layak eksekusi</span>
+            {/* IPS headroom untuk posisi yang dimiliki */}
+            {d.owned && d.ips_weight_pct != null && d.ips_max_pct != null && (
+              <div className="text-xs">
+                <span className="text-slate-500">
+                  IPS: posisi {d.ips_weight_pct.toFixed(1)}% / maks {d.ips_max_pct.toFixed(1)}%
+                </span>
+                {(d.ips_headroom_pct ?? 0) > 0 ? (
+                  <span className="ml-1.5 text-emerald-600">+{d.ips_headroom_pct?.toFixed(1)}% ruang</span>
+                ) : (
+                  <span className="ml-1.5 text-amber-500">batas tercapai</span>
+                )}
+              </div>
+            )}
           </div>
         )}
 

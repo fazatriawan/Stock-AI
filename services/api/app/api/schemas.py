@@ -537,6 +537,13 @@ class PositionResponse(BaseModel):
     unrealized_pnl_pct: Optional[float] = None
     market_value_idr: Optional[float] = None  # None jika posisi IDR atau kurs tidak tersedia
 
+    # IDR P/L decomposition untuk posisi USD
+    unrealized_pnl_idr: Optional[float] = None      # Total P/L dalam IDR (price + FX effect)
+    price_effect_idr: Optional[float] = None         # P/L dari perubahan harga aset (dalam IDR at current FX)
+    fx_effect_idr: Optional[float] = None            # P/L dari perubahan kurs FX
+    avg_purchase_fx_rate: Optional[float] = None     # Rata-rata kurs saat pembelian (IDR/USD)
+    fx_pnl_calculable: bool = True                   # False jika kurs historis tidak tersedia
+
     weight: float = 0.0
     trade_count: int = 0
     first_buy_date: Optional[date] = None
@@ -878,6 +885,7 @@ class DecisionSummaryResponse(BaseModel):
     canonical_symbol: str
     company_name: Optional[str] = None
     sector: Optional[str] = None
+    exchange: str = "IDX"           # IDX / NYSE / NASDAQ dll — untuk lot size display
     action: str                     # BUY / WAIT / ADD_CANDIDATE / HOLD / TRIM_CANDIDATE / SELL / INSUFFICIENT_DATA
     urgency: str                    # NORMAL / REVIEW_NOW
     composite_score: Optional[float] = None  # 0–100; null untuk ETF
@@ -887,6 +895,10 @@ class DecisionSummaryResponse(BaseModel):
     owned: bool
     portfolio_weight: Optional[float] = None   # % jika dimiliki
     current_price: Optional[float] = None
+    # Pemeriksaan kelayakan ringkas (isi jika owned=True)
+    ips_weight_pct: Optional[float] = None     # bobot saat ini di portofolio (%)
+    ips_max_pct: Optional[float] = None        # batas maks dari IPS (%)
+    ips_headroom_pct: Optional[float] = None   # sisa ruang sebelum batas IPS (%)
     bull_thesis: list[str] = []
     bear_case: list[str] = []
     data_gaps: list[str] = []
