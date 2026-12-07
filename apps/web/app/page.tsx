@@ -134,11 +134,25 @@ export default function OverviewPage() {
     }
   }
 
+  // Allocation breach: posisi yang melebihi 25% portofolio
+  for (const p of positions) {
+    if (p.weight > 0.25) {
+      reviewItems.push({
+        key: `alloc-${p.canonical_symbol}`,
+        label: p.canonical_symbol,
+        reason: `Bobot portofolio ${(p.weight * 100).toFixed(1)}% — melebihi batas 25% per posisi`,
+        href: `/portfolio`,
+        badge: "alokasi",
+      });
+    }
+  }
+
   const badgeColor: Record<string, string> = {
     harga: "bg-amber-900/50 text-amber-300 border-amber-700",
     target: "bg-green-900/50 text-green-300 border-green-700",
     alert: "bg-red-900/50 text-red-300 border-red-700",
     swing: "bg-blue-900/50 text-blue-300 border-blue-700",
+    alokasi: "bg-orange-900/50 text-orange-300 border-orange-700",
   };
 
   return (
@@ -197,19 +211,47 @@ export default function OverviewPage() {
         <section className={panel}>
           <h2 className="text-sm text-slate-300">Nilai pasar portofolio</h2>
           <div className="mt-2 space-y-1">
-            {[...values].map(([currency, value]) => (
-              <p key={currency} className="text-3xl font-semibold tracking-tight text-white tabular-nums">
-                {fmt(value, currency)}
-              </p>
-            ))}
+            {/* Total IDR gabungan jika tersedia */}
+            {portfolio?.total_market_value_idr != null ? (
+              <div>
+                <p className="text-3xl font-semibold tracking-tight text-white tabular-nums">
+                  {fmt(portfolio.total_market_value_idr, "IDR")}
+                </p>
+                {portfolio.usd_idr_rate != null && (
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Kurs: Rp {portfolio.usd_idr_rate.toLocaleString("id-ID", { maximumFractionDigits: 0 })}/USD
+                    · {portfolio.usd_idr_source}
+                    {portfolio.usd_idr_effective_at && ` · ${new Intl.DateTimeFormat("id-ID", { dateStyle: "medium" }).format(new Date(portfolio.usd_idr_effective_at))}`}
+                  </p>
+                )}
+                {/* Rincian per mata uang */}
+                {[...values].map(([currency, value]) => (
+                  <p key={currency} className="text-sm text-slate-400 tabular-nums mt-1">
+                    {fmt(value, currency)}
+                    {currency === "USD" && portfolio.usd_idr_rate != null && (
+                      <span className="ml-1 text-slate-500">
+                        ≈ {fmt(value * portfolio.usd_idr_rate, "IDR")}
+                      </span>
+                    )}
+                  </p>
+                ))}
+              </div>
+            ) : (
+              <div className="space-y-1">
+                {[...values].map(([currency, value]) => (
+                  <p key={currency} className="text-3xl font-semibold tracking-tight text-white tabular-nums">
+                    {fmt(value, currency)}
+                  </p>
+                ))}
+                {foreignPositions.length > 0 && (
+                  <p className="text-xs text-slate-500">
+                    {foreignPositions.length} posisi USD — konversi ke IDR sedang dimuat atau tidak tersedia.
+                  </p>
+                )}
+              </div>
+            )}
           </div>
           {missing > 0 && <p className="mt-2 text-sm text-amber-300">{missing} posisi belum memiliki valuasi.</p>}
-          {foreignPositions.length > 0 && (
-            <p className="mt-2 text-xs text-slate-500">
-              {foreignPositions.length} posisi luar negeri ditampilkan dalam mata uang asal.
-              Konversi ke IDR belum tersedia — data kurs historis diperlukan.
-            </p>
-          )}
           <div className="mt-4 flex flex-wrap gap-2">
             <Link href="/portfolio" className={primary}>Lihat portofolio</Link>
             <Link href="/decisions" className={secondary}>Rekomendasi</Link>
@@ -229,7 +271,7 @@ export default function OverviewPage() {
                 </summary>
                 <ul className="mt-3 space-y-1.5 text-sm text-slate-300">
                   {rows.map(p => (
-                    <li key={p.instrument_id} className="flex items-center gap-2">
+                    <li key={p.instrument_id} className="flex items-center gap-2 flex-wrap">
                       <Link href={`/explorer?q=${p.canonical_symbol}`} className="font-medium text-sky-300 hover:underline">
                         {p.canonical_symbol}
                       </Link>
@@ -240,6 +282,9 @@ export default function OverviewPage() {
                         <span className={p.unrealized_pnl_pct >= 0 ? "text-green-400" : "text-red-400"}>
                           {pct(p.unrealized_pnl_pct)}
                         </span>
+                      )}
+                      {p.market_value_idr != null && p.currency !== "IDR" && (
+                        <span className="text-slate-500 text-xs">≈ {fmt(p.market_value_idr, "IDR")}</span>
                       )}
                       <span className="ml-auto text-slate-500 text-xs">{sessionDate(p.current_price_date)}</span>
                     </li>

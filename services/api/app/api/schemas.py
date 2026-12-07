@@ -535,6 +535,7 @@ class PositionResponse(BaseModel):
     market_value: Optional[float] = None
     unrealized_pnl: Optional[float] = None
     unrealized_pnl_pct: Optional[float] = None
+    market_value_idr: Optional[float] = None  # None jika posisi IDR atau kurs tidak tersedia
 
     weight: float = 0.0
     trade_count: int = 0
@@ -558,6 +559,11 @@ class PortfolioSummaryResponse(BaseModel):
     sector_weights: dict[str, float]
     concentration_warnings: list[str]
     trade_count: int
+
+    total_market_value_idr: Optional[float] = None
+    usd_idr_rate: Optional[float] = None
+    usd_idr_source: Optional[str] = None
+    usd_idr_effective_at: Optional[datetime] = None
 
 
 class PortfolioSeedResponse(BaseModel):

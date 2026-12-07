@@ -256,7 +256,7 @@ async def list_decisions(
 
     # Sort: urgency REVIEW_NOW dulu, lalu composite score desc
     urgency_order = {"REVIEW_NOW": 0, "NORMAL": 1}
-    results.sort(key=lambda r: (urgency_order.get(r.urgency, 2), -(r.composite_score or 0)))
+    results.sort(key=lambda r: (urgency_order.get(r.urgency, 2), r.composite_score is None, -(r.composite_score or 0)))
 
     action_counts: dict[str, int] = {}
     for r in results:

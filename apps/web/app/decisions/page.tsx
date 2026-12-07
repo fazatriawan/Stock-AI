@@ -87,6 +87,30 @@ function DecisionCard({ d }: { d: DecisionSummary }) {
           <p className="text-xs text-slate-300 italic">{d.hard_gate_reason}</p>
         )}
 
+        {/* Feasibility summary untuk sinyal beli/tambah */}
+        {!hasGateBlock && (d.action === "BUY" || d.action === "ADD_CANDIDATE") && d.current_price != null && (
+          <div className="flex items-center gap-3 text-xs">
+            {(() => {
+              const exch = d.canonical_symbol.split(":")[0];
+              const isIDX = exch === "IDX" || exch === "BEI";
+              const lotSize = isIDX ? 100 : 1;
+              const lotCost = d.current_price * lotSize;
+              const currency = isIDX ? "IDR" : "USD";
+              return (
+                <span className="text-slate-400">
+                  {isIDX ? "1 lot" : "1 saham"} ≈{" "}
+                  <span className="text-sky-300">
+                    {currency === "IDR"
+                      ? `Rp ${lotCost.toLocaleString("id-ID", { maximumFractionDigits: 0 })}`
+                      : `$${lotCost.toFixed(2)}`}
+                  </span>
+                </span>
+              );
+            })()}
+            <span className="text-emerald-600 text-[10px]">✓ layak eksekusi</span>
+          </div>
+        )}
+
         {/* Factor scores mini row */}
         {!hasGateBlock && (
           <div className="flex gap-3 text-xs text-slate-300">

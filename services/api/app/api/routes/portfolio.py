@@ -182,16 +182,44 @@ async def get_portfolio_summary(db: AsyncSession = Depends(get_db)) -> Portfolio
         if pos.weight > 0.25:
             warnings.append(f"{pos.canonical_symbol or pos.instrument_id}: {pos.weight:.0%} melebihi batas 25% per saham")
 
+    # Ambil kurs USD/IDR untuk posisi valuta asing
+    usd_idr_rate: float | None = None
+    usd_idr_source: str | None = None
+    usd_idr_effective_at = None
+    has_usd_positions = any(getattr(instruments_map.get(iid), "currency", "IDR") == "USD"
+                            for iid in raw_positions)
+    if has_usd_positions:
+        try:
+            from app.ingestion.fx_rates import get_usd_idr_rate as _get_fx
+            usd_idr_rate, usd_idr_source, usd_idr_effective_at = _get_fx()
+        except Exception:
+            log.warning("portfolio.fx_rate_failed")
+
     # Convert ke response model
-    positions_resp = [
-        PositionResponse(
+    positions_resp = []
+    total_idr_value: float = 0.0
+    idr_value_complete = True
+    for pos in sorted(raw_positions.values(), key=lambda p: -(p.market_value or p.total_cost)):
+        pos_currency = pos.currency or "IDR"
+        mv_idr: float | None = None
+        if pos.market_value is not None:
+            if pos_currency == "IDR":
+                mv_idr = pos.market_value
+                total_idr_value += pos.market_value
+            elif pos_currency == "USD" and usd_idr_rate is not None:
+                mv_idr = pos.market_value * usd_idr_rate
+                total_idr_value += mv_idr
+            else:
+                idr_value_complete = False
+
+        positions_resp.append(PositionResponse(
             instrument_id=pos.instrument_id,
             canonical_symbol=pos.canonical_symbol,
             company_name=pos.company_name,
             asset_type=instruments_map[pos.instrument_id].asset_type
                 if pos.instrument_id in instruments_map else "EQUITY",
             exchange=pos.exchange,
-            currency=pos.currency,
+            currency=pos_currency,
             sector=pos.sector,
             shares=pos.shares,
             lots=pos.lots,
@@ -207,13 +235,12 @@ async def get_portfolio_summary(db: AsyncSession = Depends(get_db)) -> Portfolio
             market_value=pos.market_value,
             unrealized_pnl=pos.unrealized_pnl,
             unrealized_pnl_pct=pos.unrealized_pnl_pct,
+            market_value_idr=round(mv_idr, 0) if mv_idr is not None else None,
             weight=pos.weight,
             trade_count=pos.trade_count,
             first_buy_date=pos.first_buy_date,
             last_trade_date=pos.last_trade_date,
-        )
-        for pos in sorted(raw_positions.values(), key=lambda p: -(p.market_value or p.total_cost))
-    ]
+        ))
 
     return PortfolioSummaryResponse(
         portfolio_id=portfolio.id,
@@ -228,7 +255,24 @@ async def get_portfolio_summary(db: AsyncSession = Depends(get_db)) -> Portfolio
         sector_weights={k: round(v, 4) for k, v in sector_weights.items()},
         concentration_warnings=warnings,
         trade_count=len(trades),
+        total_market_value_idr=round(total_idr_value, 0) if idr_value_complete and total_idr_value > 0 else None,
+        usd_idr_rate=usd_idr_rate,
+        usd_idr_source=usd_idr_source,
+        usd_idr_effective_at=usd_idr_effective_at,
     )
+
+
+@router.get("/fx/usd-idr", response_model=dict)
+async def get_usd_idr() -> dict:
+    """Kurs USD/IDR terkini dari yfinance IDR=X."""
+    from app.ingestion.fx_rates import get_usd_idr_rate
+    rate, source, effective_at = get_usd_idr_rate()
+    return {
+        "rate": rate,
+        "source": source,
+        "effective_at": effective_at.isoformat(),
+        "note": "Jumlah IDR per 1 USD. Data end-of-day, bukan real-time interbank.",
+    }
 
 
 @router.get("/trades", response_model=list[TradeResponse])

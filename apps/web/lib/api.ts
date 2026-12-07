@@ -513,6 +513,7 @@ export interface Position {
   market_value: number | null;
   unrealized_pnl: number | null;
   unrealized_pnl_pct: number | null;
+  market_value_idr: number | null;
   weight: number;
   trade_count: number;
   first_buy_date: string | null;
@@ -532,6 +533,10 @@ export interface PortfolioSummary {
   sector_weights: Record<string, number>;
   concentration_warnings: string[];
   trade_count: number;
+  total_market_value_idr: number | null;
+  usd_idr_rate: number | null;
+  usd_idr_source: string | null;
+  usd_idr_effective_at: string | null;
 }
 
 export interface PortfolioSeedResult {
