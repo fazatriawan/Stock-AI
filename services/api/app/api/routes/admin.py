@@ -195,11 +195,15 @@ async def add_instrument(
     tz = "Asia/Jakarta" if exchange == "IDX" else "America/New_York"
     country = "ID" if exchange == "IDX" else "US"
 
-    canonical = f"{exchange}:{ticker}"
+    # Resolve bursa nyata dari yfinance (NYQ→NYSE, NMS→NASDAQ, dsb.)
+    _EXMAP = {"NYQ": "NYSE", "NMS": "NASDAQ", "NGM": "NASDAQ", "JKT": "IDX", "BTS": "NYSE"}
+    resolved_exchange = _EXMAP.get(info.get("exchange", ""), exchange if exchange != "US" else "NYSE")
+
+    canonical = f"US:{ticker}" if exchange == "US" else f"{exchange}:{ticker}"
     instr_info = InstrumentInfo(
         canonical_symbol=canonical,
         local_symbol=ticker,
-        exchange=exchange,
+        exchange=resolved_exchange,
         country=country,
         currency=currency,
         timezone=tz,
