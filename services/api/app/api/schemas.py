@@ -516,6 +516,7 @@ class PositionResponse(BaseModel):
     instrument_id: str
     canonical_symbol: str
     company_name: Optional[str] = None
+    asset_type: str = "EQUITY"
     exchange: str
     currency: str
     sector: Optional[str] = None
@@ -901,6 +902,7 @@ class ScreenerResultResponse(BaseModel):
     instrument_id: str
     canonical_symbol: str
     company_name: Optional[str] = None
+    asset_type: str = "EQUITY"
     sector: Optional[str] = None
     exchange: Optional[str] = None
     current_price: Optional[float] = None

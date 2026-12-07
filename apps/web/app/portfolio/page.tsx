@@ -10,6 +10,7 @@ import { AddTradeModal } from "@/components/portfolio/AddTradeModal";
 import { QuickPositionModal } from "@/components/portfolio/QuickPositionModal";
 import { EditPositionModal } from "@/components/portfolio/EditPositionModal";
 import { ErrorDisplay } from "@/components/ui/ErrorDisplay";
+import Link from "next/link";
 
 function PnlBadge({ value, pct }: { value: number | null; pct: number | null }) {
   if (value === null || pct === null) return <span className="text-slate-300">N/A</span>;
@@ -51,7 +52,12 @@ function PositionRow({
   return (
     <tr className="border-b border-gray-800 hover:bg-gray-800/30 transition-colors group">
       <td className="py-3 px-4">
-        <div className="font-medium text-gray-100 text-sm">{pos.canonical_symbol.split(":")[1] ?? pos.canonical_symbol}</div>
+        <div className="flex items-center gap-1.5">
+          <div className="font-medium text-gray-100 text-sm">{pos.canonical_symbol.split(":")[1] ?? pos.canonical_symbol}</div>
+          {pos.asset_type === "ETF" && (
+            <span className="rounded border border-violet-700 bg-violet-900/50 px-1 py-0.5 text-[9px] font-semibold text-violet-300">ETF</span>
+          )}
+        </div>
         {pos.company_name && <div className="text-xs text-slate-300 truncate max-w-[140px]">{pos.company_name}</div>}
       </td>
       <td className="py-3 px-4 text-right text-sm text-gray-300">
@@ -408,6 +414,28 @@ export default function PortfolioPage() {
           onSuccess={() => { setShowAddTrade(false); load(); }}
         />
       )}
+
+      {/* Sub-halaman analitik lanjutan */}
+      <div className="border-t border-slate-800 pt-5 mt-2">
+        <p className="text-xs text-slate-500 mb-3 font-medium uppercase tracking-wide">Analisis portofolio lanjutan</p>
+        <div className="flex flex-wrap gap-2">
+          <Link href="/portfolio/health" className="rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-300 hover:border-sky-600 hover:text-sky-300 transition-colors">
+            Kesehatan
+          </Link>
+          <Link href="/portfolio/loss" className="rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-300 hover:border-sky-600 hover:text-sky-300 transition-colors">
+            Analisis Rugi
+          </Link>
+          <Link href="/portfolio/rebalance" className="rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-300 hover:border-sky-600 hover:text-sky-300 transition-colors">
+            Rebalance
+          </Link>
+          <Link href="/portfolio/positions" className="rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-300 hover:border-sky-600 hover:text-sky-300 transition-colors">
+            Detail Posisi
+          </Link>
+          <Link href="/performance" className="rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-300 hover:border-sky-600 hover:text-sky-300 transition-colors">
+            Performa
+          </Link>
+        </div>
+      </div>
     </div>
   );
 }

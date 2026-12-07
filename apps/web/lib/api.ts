@@ -496,6 +496,7 @@ export interface Position {
   instrument_id: string;
   canonical_symbol: string;
   company_name: string | null;
+  asset_type: string;
   exchange: string;
   currency: string;
   sector: string | null;
@@ -795,6 +796,7 @@ export type ScreenerResult = {
   instrument_id: string;
   canonical_symbol: string;
   company_name: string | null;
+  asset_type: string;
   sector: string | null;
   exchange: string | null;
   current_price: number | null;

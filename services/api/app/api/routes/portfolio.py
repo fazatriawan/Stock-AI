@@ -188,6 +188,8 @@ async def get_portfolio_summary(db: AsyncSession = Depends(get_db)) -> Portfolio
             instrument_id=pos.instrument_id,
             canonical_symbol=pos.canonical_symbol,
             company_name=pos.company_name,
+            asset_type=instruments_map[pos.instrument_id].asset_type
+                if pos.instrument_id in instruments_map else "EQUITY",
             exchange=pos.exchange,
             currency=pos.currency,
             sector=pos.sector,

@@ -623,6 +623,9 @@ export default function ScreenerPage() {
                   <p className="text-[10px] text-slate-400 italic">
                     * Standar ini di-auto-isi saat memilih sektor. Anda tetap bisa mengubah nilai secara manual sebelum menjalankan screener.
                   </p>
+                  <p className="text-[10px] text-violet-400">
+                    ETF yang muncul di hasil ditandai dengan badge ungu. Kolom ROE dan P/E tidak berlaku — bandingkan ETF menggunakan grafik harga dan skor teknikal.
+                  </p>
                 </div>
               );
             })()}
@@ -666,6 +669,9 @@ export default function ScreenerPage() {
                         <tr className="border-b border-gray-800/50 hover:bg-gray-800/30">
                           <td className="py-2 pr-3">
                             <span className="font-medium text-gray-100">{ticker}</span>
+                            {r.asset_type === "ETF" && (
+                              <span className="ml-1 rounded border border-violet-700 bg-violet-900/50 px-1 py-0.5 text-[9px] font-semibold text-violet-300">ETF</span>
+                            )}
                             {r.company_name && (
                               <p className="text-slate-300 truncate max-w-[120px]">
                                 {r.company_name}
@@ -679,10 +685,14 @@ export default function ScreenerPage() {
                               : "—"}
                           </td>
                           <td className="py-2 pr-3 text-right text-gray-300">
-                            {r.pe_ratio != null ? r.pe_ratio.toFixed(1) : "—"}
+                            {r.asset_type === "ETF"
+                              ? <span className="text-slate-600 text-xs">N/A</span>
+                              : r.pe_ratio != null ? r.pe_ratio.toFixed(1) : "—"}
                           </td>
                           <td className="py-2 pr-3 text-right text-gray-300">
-                            {r.roe != null ? (r.roe * 100).toFixed(1) : "—"}
+                            {r.asset_type === "ETF"
+                              ? <span className="text-slate-600 text-xs">N/A</span>
+                              : r.roe != null ? (r.roe * 100).toFixed(1) : "—"}
                           </td>
                           <td className="py-2 pr-3 text-right text-gray-300">
                             {r.rsi_14 != null ? r.rsi_14.toFixed(0) : "—"}

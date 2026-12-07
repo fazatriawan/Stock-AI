@@ -20,11 +20,12 @@ import {
   BarChart2,
 } from "lucide-react";
 
-// 6 item inti — selalu tampil
+// 7 item inti — selalu tampil
 const CORE_ITEMS = [
-  { href: "/", label: "Overview", icon: LayoutDashboard },
+  { href: "/", label: "Beranda", icon: LayoutDashboard },
   { href: "/portfolio", label: "Portofolio", icon: Briefcase },
-  { href: "/explorer", label: "Cari Saham", icon: Search },
+  { href: "/explorer", label: "Cari Aset", icon: Search },
+  { href: "/screener", label: "Screener", icon: Filter },
   { href: "/decisions", label: "Rekomendasi", icon: Target },
   { href: "/watchlist", label: "Daftar Pantau", icon: Star },
   { href: "/settings", label: "Pengaturan", icon: Database },
@@ -32,11 +33,10 @@ const CORE_ITEMS = [
 
 // Item lanjutan — collapse by default
 const ADVANCED_ITEMS = [
-  { href: "/screener", label: "Screener", icon: Filter },
   { href: "/alerts", label: "Alert Rules", icon: Bell },
   { href: "/portfolio/import", label: "Import Transaksi", icon: Upload },
   { href: "/daily", label: "Daily Intelligence", icon: CalendarDays },
-  { href: "/macro", label: "Macro & Policy", icon: Globe },
+  { href: "/macro", label: "Makro & Kebijakan", icon: Globe },
 ];
 
 const STORAGE_KEY = "si_sidebar_advanced";

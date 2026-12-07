@@ -217,6 +217,9 @@ export default function ExplorerPage() {
                 >
                   <span className="flex items-center gap-2 min-w-0">
                     <span className="text-sm font-mono text-gray-100 shrink-0">{instr.canonical_symbol}</span>
+                    {instr.asset_type === "ETF" && (
+                      <span className="rounded border border-violet-700 bg-violet-900/50 px-1 py-0.5 text-[9px] font-semibold text-violet-300 shrink-0">ETF</span>
+                    )}
                     {instr.company_name && (
                       <span className="text-xs text-slate-300 truncate">{instr.company_name}</span>
                     )}
@@ -368,6 +371,24 @@ export default function ExplorerPage() {
             )}
           </div>
 
+          {/* ETF info banner */}
+          {overview.instrument.asset_type === "ETF" && (
+            <div className="rounded-xl border border-violet-800/40 bg-violet-950/20 px-4 py-3 text-sm space-y-1">
+              <div className="flex items-center gap-2">
+                <span className="rounded border border-violet-700 bg-violet-900/60 px-1.5 py-0.5 text-[10px] font-semibold text-violet-300">ETF</span>
+                <span className="font-medium text-violet-200">{overview.instrument.company_name ?? overview.instrument.canonical_symbol}</span>
+              </div>
+              <p className="text-slate-400 text-xs">
+                Tercatat di <strong className="text-slate-300">{overview.instrument.exchange}</strong>
+                {overview.instrument.sector && <> · Sektor/tema: <strong className="text-slate-300">{overview.instrument.sector}</strong></>}
+                {overview.instrument.industry && <> · {overview.instrument.industry}</>}
+              </p>
+              <p className="text-slate-500 text-xs">
+                Metrik seperti ROE, P/E, dan marjin laba tidak berlaku untuk ETF. Gunakan grafik harga dan performa sebagai acuan utama.
+              </p>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <StockOverviewCard overview={overview} />
             {recommendation && <RecommendationCard recommendation={recommendation} />}
@@ -378,7 +399,10 @@ export default function ExplorerPage() {
                 exchange={overview.instrument.exchange}
               />
             )}
-            {overview.fundamental && <FundamentalCard fundamental={overview.fundamental} />}
+            {/* Fundamental hanya relevan untuk saham, bukan ETF */}
+            {overview.fundamental && overview.instrument.asset_type !== "ETF" && (
+              <FundamentalCard fundamental={overview.fundamental} />
+            )}
           </div>
         </div>
       )}

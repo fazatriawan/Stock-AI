@@ -142,6 +142,7 @@ async def screen_stocks(
             instrument_id=instr.id,
             canonical_symbol=instr.canonical_symbol,
             company_name=instr.company_name,
+            asset_type=instr.asset_type,
             sector=instr.sector,
             exchange=instr.exchange,
             current_price=current_price,
