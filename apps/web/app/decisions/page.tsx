@@ -32,7 +32,8 @@ const CONFIDENCE_COLOR: Record<string, string> = {
   LOW: "text-slate-300",
 };
 
-function ScoreBar({ score }: { score: number }) {
+function ScoreBar({ score }: { score: number | null }) {
+  if (score == null) return <span className="text-xs text-violet-400">Belum dinilai (ETF)</span>;
   const color = score >= 60 ? "bg-emerald-500" : score >= 45 ? "bg-amber-500" : "bg-red-500";
   return (
     <div className="flex items-center gap-2">

@@ -408,7 +408,7 @@ class FactorScoresResponse(BaseModel):
     risk_quality: Optional[float] = None
     events_news: Optional[float] = None
     ownership_flows: Optional[float] = None
-    composite: float = 0.0
+    composite: Optional[float] = None
     coverage: float = 0.0
 
 
@@ -874,7 +874,7 @@ class DecisionSummaryResponse(BaseModel):
     sector: Optional[str] = None
     action: str                     # BUY / WAIT / ADD_CANDIDATE / HOLD / TRIM_CANDIDATE / SELL / INSUFFICIENT_DATA
     urgency: str                    # NORMAL / REVIEW_NOW
-    composite_score: float          # 0–100
+    composite_score: Optional[float] = None  # 0–100; null untuk ETF
     evidence_confidence: str        # LOW / MEDIUM / HIGH
     hard_gate_status: str
     hard_gate_reason: Optional[str] = None
@@ -907,7 +907,7 @@ class ScreenerResultResponse(BaseModel):
     exchange: Optional[str] = None
     current_price: Optional[float] = None
     action: str
-    composite_score: float
+    composite_score: Optional[float] = None
     evidence_confidence: str
     pe_ratio: Optional[float] = None
     pb_ratio: Optional[float] = None

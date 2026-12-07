@@ -235,7 +235,8 @@ function FreshnessChip({ freshness }: { freshness: string }) {
   return <span className={`text-xs ${color}`}>{freshness}</span>;
 }
 
-function ScorePill({ score }: { score: number }) {
+function ScorePill({ score }: { score: number | null }) {
+  if (score == null) return <span className="text-xs px-1.5 py-0.5 rounded bg-violet-900/30 text-violet-400">Belum dinilai</span>;
   const bg =
     score >= 60
       ? "bg-emerald-900/30 text-emerald-300"
@@ -329,8 +330,8 @@ export default function ScreenerPage() {
           symbol: r.canonical_symbol,
           sector: r.sector,
           pipelines: [],
-          tier: r.composite_score >= 70 ? "STRONG" : r.composite_score >= 50 ? "MODERATE" : "WEAK",
-          total_score: r.composite_score,
+          tier: (r.composite_score ?? 0) >= 70 ? "STRONG" : (r.composite_score ?? 0) >= 50 ? "MODERATE" : "WEAK",
+          total_score: r.composite_score ?? 0,
           strengths: [],
           concerns: [],
           pe_ratio: r.pe_ratio,
@@ -624,7 +625,7 @@ export default function ScreenerPage() {
                     * Standar ini di-auto-isi saat memilih sektor. Anda tetap bisa mengubah nilai secara manual sebelum menjalankan screener.
                   </p>
                   <p className="text-[10px] text-violet-400">
-                    ETF yang muncul di hasil ditandai dengan badge ungu. Kolom ROE dan P/E tidak berlaku — bandingkan ETF menggunakan grafik harga dan skor teknikal.
+                    ETF yang muncul di hasil ditandai dengan badge ungu. Filter ROE dan P/E tidak berlaku untuk ETF. Kolom skor menampilkan "Belum dinilai" karena metodologi fundamental saham tidak berlaku — gunakan grafik harga dan sinyal teknikal untuk evaluasi ETF.
                   </p>
                 </div>
               );

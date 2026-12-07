@@ -266,6 +266,7 @@ async def get_analysis(
         portfolio=portfolio,
         config=config,
         stale_price=staleness.get("stale", False),
+        asset_type=getattr(instrument, "asset_type", "EQUITY"),
     )
 
     scores = FactorScoresResponse(

@@ -38,6 +38,7 @@ class HardGateStatus(str, Enum):
     FAIL_COVERAGE = "FAIL_COVERAGE"
     FAIL_LIQUIDITY = "FAIL_LIQUIDITY"
     FAIL_CORPORATE_ACTION = "FAIL_CORPORATE_ACTION"
+    NOT_APPLICABLE = "NOT_APPLICABLE"
 
 
 @dataclass
@@ -112,7 +113,7 @@ class RecommendationOutput:
     hard_gate_status: HardGateStatus
     hard_gate_reason: Optional[str]
     factor_scores: FactorScores
-    composite_score: float
+    composite_score: Optional[float]
     evidence_confidence: str  # LOW / MEDIUM / HIGH
     owned: bool
     bull_thesis: list[str] = field(default_factory=list)
@@ -364,10 +365,11 @@ def run_decision_engine(
     last_price: Optional[float] = None,
     adv_shares: Optional[float] = None,
     exchange: str = "IDX",
+    asset_type: str = "EQUITY",
 ) -> RecommendationOutput:
     """
     Pipeline rekomendasi deterministik.
-    Urutan: hard gates → scoring → eligibility → action → output.
+    Urutan: hard gates → ETF bypass → scoring → eligibility → action → output.
     """
     is_bank = fundamental.sector == "Financials"
 
@@ -420,6 +422,23 @@ def run_decision_engine(
             factor_scores=FactorScores(), composite_score=0.0,
             evidence_confidence="LOW", owned=portfolio.owned,
             data_gaps=["liquidity_adv"],
+        )
+
+    # --- ETF bypass — metrik fundamental saham tidak berlaku untuk ETF ---
+    if asset_type == "ETF":
+        tech_score = _score_technical(technical)
+        return RecommendationOutput(
+            instrument_id=instrument_id, as_of=as_of,
+            action=Action.WAIT if not portfolio.owned else Action.HOLD,
+            urgency=Urgency.NORMAL,
+            horizon=config.horizon,
+            hard_gate_status=HardGateStatus.NOT_APPLICABLE,
+            hard_gate_reason="ETF — skor fundamental dan valuasi saham tidak berlaku",
+            factor_scores=FactorScores(technical=tech_score),
+            composite_score=None,
+            evidence_confidence="LOW",
+            owned=portfolio.owned,
+            data_gaps=["fundamental_equity_metrics"],
         )
 
     # --- Scoring ---

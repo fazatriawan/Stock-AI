@@ -772,7 +772,7 @@ export type DecisionSummary = {
   sector: string | null;
   action: string;
   urgency: string;
-  composite_score: number;
+  composite_score: number | null;
   evidence_confidence: string;
   hard_gate_status: string;
   hard_gate_reason: string | null;
@@ -801,7 +801,7 @@ export type ScreenerResult = {
   exchange: string | null;
   current_price: number | null;
   action: string;
-  composite_score: number;
+  composite_score: number | null;
   evidence_confidence: string;
   pe_ratio: number | null;
   pb_ratio: number | null;

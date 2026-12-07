@@ -144,6 +144,7 @@ async def list_decisions(
                 portfolio=portfolio_ctx,
                 config=config,
                 stale_price=staleness.get("stale", False),
+                asset_type=getattr(instr, "asset_type", "EQUITY"),
             )
 
             if action and output.action.value != action:
@@ -160,7 +161,7 @@ async def list_decisions(
                 sector=instr.sector,
                 action=output.action.value,
                 urgency=output.urgency.value,
-                composite_score=round(output.composite_score, 1),
+                composite_score=round(output.composite_score, 1) if output.composite_score is not None else None,
                 evidence_confidence=output.evidence_confidence,
                 hard_gate_status=output.hard_gate_status.value,
                 hard_gate_reason=output.hard_gate_reason,
@@ -219,6 +220,7 @@ async def list_decisions(
                 portfolio=portfolio_ctx,
                 config=config,
                 stale_price=staleness.get("stale", False),
+                asset_type=getattr(instr, "asset_type", "EQUITY"),
             )
 
             if action and output.action.value != action:
@@ -235,7 +237,7 @@ async def list_decisions(
                 sector=instr.sector,
                 action=output.action.value,
                 urgency=output.urgency.value,
-                composite_score=round(output.composite_score, 1),
+                composite_score=round(output.composite_score, 1) if output.composite_score is not None else None,
                 evidence_confidence=output.evidence_confidence,
                 hard_gate_status=output.hard_gate_status.value,
                 hard_gate_reason=output.hard_gate_reason,
@@ -254,7 +256,7 @@ async def list_decisions(
 
     # Sort: urgency REVIEW_NOW dulu, lalu composite score desc
     urgency_order = {"REVIEW_NOW": 0, "NORMAL": 1}
-    results.sort(key=lambda r: (urgency_order.get(r.urgency, 2), -r.composite_score))
+    results.sort(key=lambda r: (urgency_order.get(r.urgency, 2), -(r.composite_score or 0)))
 
     action_counts: dict[str, int] = {}
     for r in results:

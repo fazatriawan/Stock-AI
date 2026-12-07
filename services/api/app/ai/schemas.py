@@ -16,7 +16,7 @@ class EvidenceBundle:
 
     # Dari engine deterministik — TIDAK boleh diubah AI
     action: str          # BUY/HOLD/SELL/WAIT/INSUFFICIENT_DATA
-    composite_score: float
+    composite_score: Optional[float]
     hard_gate_status: str
     hard_gate_reason: Optional[str]
 

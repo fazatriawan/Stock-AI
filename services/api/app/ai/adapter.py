@@ -110,7 +110,7 @@ def _build_enrichment_prompt(bundle: EvidenceBundle) -> str:
 
 === REKOMENDASI DETERMINISTIK (JANGAN DIUBAH) ===
 Action: {bundle.action}
-Composite Score: {bundle.composite_score:.1f}/100
+Composite Score: {f"{bundle.composite_score:.1f}/100" if bundle.composite_score is not None else "Belum dinilai (ETF)"}
 Hard Gate: {bundle.hard_gate_status}
 {f"Gate Reason: {bundle.hard_gate_reason}" if bundle.hard_gate_reason else ""}
 
@@ -167,7 +167,7 @@ def _build_critic_prompt(bundle: EvidenceBundle, enriched: AIEnrichment) -> str:
 {chr(10).join(f"- {r}" for r in (bundle.bear_case_raw + all_risks)) or "Tidak ada"}
 
 === DATA TERSEDIA ===
-Composite Score: {bundle.composite_score:.1f}/100
+Composite Score: {f"{bundle.composite_score:.1f}/100" if bundle.composite_score is not None else "Belum dinilai (ETF)"}
 Sektor: {bundle.sector or "Unknown"}
 Integrity Status: {bundle.integrity_status}
 Data Gaps: {', '.join(bundle.data_gaps) or "Tidak ada"}

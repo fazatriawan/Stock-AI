@@ -103,13 +103,15 @@ async def screen_stocks(
     for instr in instruments:
         fund = await load_fundamental_snapshot(db, instr, today)
 
-        # Fundamental filters
-        if min_roe is not None and (fund.roe is None or fund.roe < min_roe):
-            continue
-        if max_pe is not None and (fund.pe_ratio is None or fund.pe_ratio > max_pe):
-            continue
-        if min_pe is not None and (fund.pe_ratio is None or fund.pe_ratio < min_pe):
-            continue
+        # Fundamental filters — ETF tidak dinilai dengan metrik saham, lewati
+        is_etf = getattr(instr, "asset_type", "EQUITY") == "ETF"
+        if not is_etf:
+            if min_roe is not None and (fund.roe is None or fund.roe < min_roe):
+                continue
+            if max_pe is not None and (fund.pe_ratio is None or fund.pe_ratio > max_pe):
+                continue
+            if min_pe is not None and (fund.pe_ratio is None or fund.pe_ratio < min_pe):
+                continue
 
         df = await _load_price_df(instr.id, db)
         tech = (
@@ -126,15 +128,17 @@ async def screen_stocks(
             portfolio=portfolio_ctx,
             config=config,
             stale_price=(df.empty),
+            asset_type=getattr(instr, "asset_type", "EQUITY"),
         )
 
         # Action filter
         if action and output.action.value != action:
             continue
 
-        # Min composite filter
-        if min_composite is not None and output.composite_score < min_composite:
-            continue
+        # Min composite filter — ETF (score=None) tidak difilter berdasarkan score
+        if min_composite is not None and (output.composite_score is None or output.composite_score < min_composite):
+            if not is_etf:
+                continue
 
         current_price = float(df["close"].iloc[-1]) if not df.empty else None
 
@@ -147,7 +151,7 @@ async def screen_stocks(
             exchange=instr.exchange,
             current_price=current_price,
             action=output.action.value,
-            composite_score=round(output.composite_score, 1),
+            composite_score=round(output.composite_score, 1) if output.composite_score is not None else None,
             evidence_confidence=output.evidence_confidence,
             pe_ratio=fund.pe_ratio,
             pb_ratio=fund.pb_ratio,
@@ -159,8 +163,8 @@ async def screen_stocks(
             data_freshness=fund.data_freshness,
         ))
 
-    # Sort composite score desc
-    results.sort(key=lambda r: -r.composite_score)
+    # Sort: scored instruments first (desc), ETF (None) di akhir
+    results.sort(key=lambda r: (r.composite_score is None, -(r.composite_score or 0)))
     results = results[:limit]
 
     log.info("screener.results", total=len(results), sector=sector, action=action)
